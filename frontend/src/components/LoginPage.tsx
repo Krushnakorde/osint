@@ -381,7 +381,7 @@ export default function LoginPage({ onLogin }: Props) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-12 text-slate-100 sm:px-6 lg:px-8">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 pb-10 pt-16 text-slate-100 sm:px-6 sm:py-12 lg:px-8">
       {/* Background ambient lighting */}
       <div className="pointer-events-none fixed inset-0 flex items-center justify-center overflow-hidden">
         <div className="h-[550px] w-[550px] rounded-full bg-cyan-600/10 blur-[130px]" />
@@ -416,20 +416,44 @@ export default function LoginPage({ onLogin }: Props) {
         </div>
       </div>
 
-      <div className="relative z-10 w-full max-w-md">
-        {/* Header Branding */}
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-500/30 bg-cyan-950/40 text-3xl shadow-lg shadow-cyan-950/50">
-            🛡️
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            {t('app.title')}
-          </h1>
-          <p className="mt-1.5 text-xs text-slate-400">{t('app.tagline')}</p>
-        </div>
+      <div className="relative z-10 mx-auto w-full max-w-5xl">
+        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
+          {/* Left Panel: Branding & Security Overview (compact header on mobile, rich sidebar on desktop) */}
+          <div className="text-center lg:col-span-5 lg:text-left">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-500/30 bg-cyan-950/40 text-3xl shadow-lg shadow-cyan-950/50 lg:mx-0">
+              🛡️
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
+              {t('app.title')}
+            </h1>
+            <p className="mt-2 text-xs text-slate-400 sm:text-sm">{t('app.tagline')}</p>
 
-        {/* Authentication Card */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-6 shadow-2xl shadow-black/80 backdrop-blur-xl sm:p-8">
+            {/* Desktop Security & Vector Highlights */}
+            <div className="mt-6 hidden space-y-3 lg:block">
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+                <div className="text-xs font-semibold text-cyan-300">🌐 Multi-Vector Passive OSINT</div>
+                <p className="mt-1 text-xs text-slate-400">
+                  Investigate domains, IPs, emails, phones, Play Store apps, APK hashes, and crypto wallets without touching targets.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+                <div className="text-xs font-semibold text-emerald-300">🔐 Zero-Trust Token Security</div>
+                <p className="mt-1 text-xs text-slate-400">
+                  Scrypt password hashing, 30-day rotated refresh tokens, automatic reuse breach revocation, and hrtime auth audit telemetry.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+                <div className="text-xs font-semibold text-amber-300">📊 Real-Time Graph Correlation</div>
+                <p className="mt-1 text-xs text-slate-400">
+                  Uncover shared bulletproof hosting, registrar pivots, and scam syndicates across 17,994+ evaluated indicators.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Panel: Authentication Card */}
+          <div className="lg:col-span-7">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-5 shadow-2xl shadow-black/80 backdrop-blur-xl sm:p-7">
           {/* Top Mode Tabs (Login vs Register) */}
           {(mode === 'login' || mode === 'register') && (
             <div className="mb-6 grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950/60 p-1">
@@ -509,7 +533,7 @@ export default function LoginPage({ onLogin }: Props) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* FULL NAME (Registration Only) */}
             {mode === 'register' && (
               <div>
@@ -528,7 +552,7 @@ export default function LoginPage({ onLogin }: Props) {
             )}
 
             {/* EMAIL (All Modes) */}
-            <div>
+            <div className={mode === 'forgot' || mode === 'reset' ? 'sm:col-span-2' : ''}>
               <label className="mb-1 block text-xs font-medium text-slate-300">
                 {t('auth.email')} *
               </label>
@@ -563,7 +587,7 @@ export default function LoginPage({ onLogin }: Props) {
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white transition focus:border-cyan-500 focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] text-slate-400">
-                    Policy requirement: Children under 14 cannot register.
+                    Policy: Users must be 14+ years old.
                   </p>
                 </div>
 
@@ -579,21 +603,6 @@ export default function LoginPage({ onLogin }: Props) {
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-
-                {/* RESIDENTIAL ADDRESS */}
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    {t('auth.residentialAddress')} *
-                  </label>
-                  <textarea
-                    required
-                    rows={2}
-                    value={residentialAddress}
-                    onChange={(e) => setResidentialAddress(e.target.value)}
-                    placeholder="Flat/House No., Street, City, State, PIN"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none resize-none"
                   />
                 </div>
 
@@ -614,12 +623,27 @@ export default function LoginPage({ onLogin }: Props) {
                     <option value="enterprise">{t('auth.businessNature.enterprise')}</option>
                   </select>
                 </div>
+
+                {/* RESIDENTIAL ADDRESS */}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {t('auth.residentialAddress')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={residentialAddress}
+                    onChange={(e) => setResidentialAddress(e.target.value)}
+                    placeholder="Flat/House No., Street, City, State, PIN"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none"
+                  />
+                </div>
               </>
             )}
 
             {/* 6-DIGIT RESET CODE (Reset Mode Only) */}
             {mode === 'reset' && (
-              <div>
+              <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-medium text-slate-300">
                   {t('auth.resetCode')}
                 </label>
@@ -798,7 +822,7 @@ export default function LoginPage({ onLogin }: Props) {
 
             {/* ANTI-BOT SECURITY CAPTCHA (Login & Register Modes) */}
             {(mode === 'login' || mode === 'register') && (
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:col-span-2">
                 <div className="flex items-center justify-between mb-2">
                   <label className="block text-xs font-medium text-slate-300">
                     {t('auth.captcha')} *
@@ -814,11 +838,11 @@ export default function LoginPage({ onLogin }: Props) {
                   </button>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   {captchaSvg ? (
                     <div
                       dangerouslySetInnerHTML={{ __html: captchaSvg }}
-                      className="overflow-hidden rounded-md border border-slate-700 bg-slate-900 shadow-inner shrink-0"
+                      className="overflow-hidden rounded-md border border-slate-700 bg-slate-900 shadow-inner shrink-0 self-start sm:self-auto"
                     />
                   ) : (
                     <div className="h-12 w-40 flex items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-xs text-slate-500">
@@ -839,9 +863,9 @@ export default function LoginPage({ onLogin }: Props) {
               </div>
             )}
 
-            {/* REMEMBER ME / 24-HOUR AUTO-LOGIN (Login Mode) */}
-            {mode === 'login' && (
-              <div className="flex items-center gap-2">
+            {/* REMEMBER ME / LONG-LIVED SESSION (Login & Register Modes) */}
+            {(mode === 'login' || mode === 'register') && (
+              <div className="flex items-center gap-2 sm:col-span-2">
                 <input
                   type="checkbox"
                   id="rememberMe"
@@ -859,7 +883,7 @@ export default function LoginPage({ onLogin }: Props) {
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 w-full rounded-lg bg-cyan-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-cyan-900/30 transition hover:bg-cyan-500 disabled:opacity-50"
+              className="mt-1 w-full rounded-lg bg-cyan-600 py-2.5 text-sm font-semibold text-white shadow-lg shadow-cyan-900/30 transition hover:bg-cyan-500 disabled:opacity-50 sm:col-span-2"
             >
               {loading
                 ? t('auth.submitting')
@@ -874,7 +898,7 @@ export default function LoginPage({ onLogin }: Props) {
 
             {/* BACK TO LOGIN LINK (Forgot & Reset Modes) */}
             {(mode === 'forgot' || mode === 'reset') && (
-              <div className="text-center pt-2">
+              <div className="text-center pt-2 sm:col-span-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -907,11 +931,13 @@ export default function LoginPage({ onLogin }: Props) {
               </p>
             </div>
           )}
-        </div>
+            </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500">
-          Strict Zero-Trust Authentication &bull; Live &amp; Rotated Refresh Tokens &bull; Scrypt Hashing
-        </p>
+            <p className="mt-5 text-center text-xs text-slate-500">
+              Strict Zero-Trust Authentication &bull; Live &amp; Rotated Refresh Tokens &bull; Scrypt Hashing
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

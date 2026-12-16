@@ -65,6 +65,10 @@ export class AuthController {
     router.add('GET', '/api/auth/me', async (c): Promise<HttpResult> => ({ status: 200, body: { user: user(c).user } }), requireAuth(this.auth));
     router.add('POST', '/api/auth/forgot-password', async (c): Promise<HttpResult> => ({ status: 200, body: await this.auth.requestPasswordReset(asObject(c.body)) }));
     router.add('POST', '/api/auth/reset-password', async (c): Promise<HttpResult> => ({ status: 200, body: await this.auth.resetPassword(asObject(c.body)) }));
+    router.add('POST', '/api/contact', async (c): Promise<HttpResult> => ({
+      status: 200,
+      body: await this.auth.sendContactInquiry(user(c).user, asObject(c.body)),
+    }), requireAuth(this.auth));
   }
 }
 

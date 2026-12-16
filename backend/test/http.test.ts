@@ -121,6 +121,22 @@ test('end to end over HTTP: register, search, history, analytics, logout, access
       password: 'another-password',
     });
     assert.equal(secondLogin.status, 200);
+    // Contact / opportunity endpoint requires authentication and validates input
+    assert.equal((await call('POST', '/api/contact', { subject: 'Hi', message: 'short' })).status, 401);
+    assert.equal((await call('POST', '/api/contact', { subject: 'x', message: 'too short' }, secondLogin.body.token)).status, 400);
+    const contactRes = await call(
+      'POST',
+      '/api/contact',
+      {
+        subject: 'Job Opportunity',
+        message: 'Interested in discussing a TypeScript security engineering role.',
+        organization: 'CyberCorp',
+      },
+      secondLogin.body.token
+    );
+    assert.equal(contactRes.status, 200);
+    assert.equal(typeof contactRes.body.recipient, 'string');
+
     const explicitRevoke = await call(
       'POST',
       '/api/auth/revoke-token',

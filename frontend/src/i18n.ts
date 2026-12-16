@@ -212,6 +212,7 @@ const en = {
   'nav.apk': 'APK Analyzer',
   'nav.history': 'Search History',
   'nav.analytics': 'Analytics & BI',
+  'nav.profile': 'Developer & Contact',
   'nav.admin': 'System & AI',
 
   'apk.title': 'Android APK Safe Static Analyzer',
@@ -475,6 +476,7 @@ const mr: Record<Key, string> = {
   'nav.apk': 'APK तपासणी',
   'nav.history': 'तपास इतिहास',
   'nav.analytics': 'विश्लेषण आणि बीआय',
+  'nav.profile': 'विकासक व संपर्क',
   'nav.admin': 'प्रणाली व एआय',
 
   'apk.title': 'अँड्रॉइड APK सुरक्षित स्थिर विश्लेषक',

@@ -139,3 +139,48 @@ export function buildNewUserAdminAlertEmail(
     ),
   };
 }
+
+export function buildContactInquiryEmail(
+  ownerTo: string,
+  sender: { name: string; email: string; role: string },
+  inquiry: { subject: string; message: string; phone?: string; organization?: string }
+): EmailMessage {
+  const at = new Date().toISOString();
+  const safeSenderName = escHtml(sender.name);
+  const safeSenderEmail = escHtml(sender.email);
+  const safeOrg = escHtml(inquiry.organization || 'Not specified');
+  const safePhone = escHtml(inquiry.phone || 'Not provided');
+  const safeSubject = escHtml(inquiry.subject);
+  const safeMessage = escHtml(inquiry.message).replace(/\r?\n/g, '<br/>');
+
+  return {
+    to: ownerTo,
+    subject: `[OSINT Portfolio Inquiry] ${inquiry.subject} — ${sender.name}`,
+    text: [
+      'New contact / opportunity message via OSINT Fraud Investigation Framework:',
+      '',
+      `From: ${sender.name} (${sender.email}, role: ${sender.role})`,
+      `Organization: ${inquiry.organization || 'Not specified'}`,
+      `Phone: ${inquiry.phone || 'Not provided'}`,
+      `Subject: ${inquiry.subject}`,
+      `Sent At (UTC): ${at}`,
+      '',
+      'Message:',
+      inquiry.message,
+    ].join('\n'),
+    html: wrapCard(
+      'New Contact & Opportunity Inquiry',
+      `<p>You received a direct inquiry from your <strong>Developer Profile</strong> page:</p>
+       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;">
+         <tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;">From</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${safeSenderName} (${safeSenderEmail})</td></tr>
+         <tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;">Organization</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">${safeOrg}</td></tr>
+         <tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;">Phone</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">${safePhone}</td></tr>
+         <tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#64748b;">Subject</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${safeSubject}</td></tr>
+         <tr><td style="padding:6px 8px;color:#64748b;">Sent At (UTC)</td><td style="padding:6px 8px;">${escHtml(at)}</td></tr>
+       </table>
+       <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;line-height:1.5;">
+         ${safeMessage}
+       </div>`
+    ),
+  };
+}

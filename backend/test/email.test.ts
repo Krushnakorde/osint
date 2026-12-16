@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { EmailMessage, EmailSender } from '../src/application/ports.ts';
 import { AuthService } from '../src/application/AuthService.ts';
 import {
+  buildContactInquiryEmail,
   buildNewUserAdminAlertEmail,
   buildPasswordResetEmail,
   buildSecurityAlertEmail,
@@ -155,4 +156,26 @@ test('AuthService sends admin alert email on every new account creation', async 
   assert.ok(adminAlert!.text.includes('investigator@example.com'));
   assert.ok(adminAlert!.text.includes('198.51.100.77'));
   assert.ok(adminAlert!.text.includes('UnitTestAgent/1.0'));
+
+  // Contact / opportunity inquiry email dispatch
+  const regResult = await auth.login({ email: 'investigator@example.com', password: 'StrongPassword123!' }, '198.51.100.77');
+  const inquiryPreview = buildContactInquiryEmail(
+    'owner@example.com',
+    regResult.user,
+    { subject: 'Role <Cyber>', message: 'We have an engineering role open.', organization: 'SecLabs' }
+  );
+  assert.ok(inquiryPreview.html?.includes('Role &lt;Cyber&gt;'));
+
+  const inquiryOut = await auth.sendContactInquiry(regResult.user, {
+    subject: 'Security Engineer Role',
+    message: 'Would love to connect about a full-time cybersecurity engineering position.',
+    organization: 'SecLabs',
+    phone: '+91 9359799245',
+  });
+  assert.equal(inquiryOut.delivered, true);
+  assert.equal(inquiryOut.recipient, 'owner@example.com');
+  const inquiryMail = sent.find((m) => m.subject.includes('Security Engineer Role'));
+  assert.ok(inquiryMail);
+  assert.ok(inquiryMail!.text.includes('SecLabs'));
+  assert.ok(inquiryMail!.text.includes('+91 9359799245'));
 });

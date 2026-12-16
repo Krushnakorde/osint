@@ -70,6 +70,7 @@ import type {
 export type { ActiveSessionInfo, AuthAuditSummary };
 import { systemClock } from './ports.ts';
 import {
+  buildContactInquiryEmail,
   buildNewUserAdminAlertEmail,
   buildPasswordResetEmail,
   buildSecurityAlertEmail,
@@ -970,6 +971,41 @@ export class AuthService {
       success: true,
       message: 'Password has been successfully updated. You may now log in with your new credentials.',
     };
+  }
+
+  /**
+   * Sends a direct contact or opportunity inquiry from an authenticated user to the
+   * configured owner/developer email (`krushnakorde0310@gmail.com` or `ADMIN_NOTIFY_EMAILS`).
+   */
+  async sendContactInquiry(
+    sender: PublicUser,
+    input: { subject?: unknown; message?: unknown; phone?: unknown; organization?: unknown }
+  ): Promise<{ delivered: boolean; recipient: string }> {
+    const subject = typeof input.subject === 'string' ? input.subject.trim().slice(0, 140) : '';
+    const message = typeof input.message === 'string' ? input.message.trim().slice(0, 3000) : '';
+    const phone = typeof input.phone === 'string' ? input.phone.trim().slice(0, 30) : undefined;
+    const organization = typeof input.organization === 'string' ? input.organization.trim().slice(0, 100) : undefined;
+
+    if (subject.length < 3) {
+      throw new AppError(400, 'invalid_subject', 'Please enter a subject (at least 3 characters).');
+    }
+    if (message.length < 10) {
+      throw new AppError(400, 'invalid_message', 'Please enter a message (at least 10 characters).');
+    }
+
+    const recipient =
+      this.cfg.adminNotifyEmails?.[0] ||
+      this.cfg.adminEmails?.[0] ||
+      'krushnakorde0310@gmail.com';
+
+    const delivered = await this.sendEmailSafe(
+      buildContactInquiryEmail(
+        recipient,
+        { name: sender.name, email: sender.email, role: sender.role },
+        { subject, message, phone, organization }
+      )
+    );
+    return { delivered, recipient };
   }
 
   /**

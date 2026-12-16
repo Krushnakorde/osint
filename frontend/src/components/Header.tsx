@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '../I18n.tsx';
 import type { User } from '../api.ts';
 
-export type NavTab = 'investigate' | 'smishing' | 'apk' | 'history' | 'analytics' | 'admin';
+export type NavTab = 'investigate' | 'smishing' | 'apk' | 'history' | 'analytics' | 'profile' | 'admin';
 
 interface Props {
   onSearch: (q: string) => void;
@@ -59,6 +59,7 @@ export default function Header({
     { id: 'apk', label: t('nav.apk'), icon: '🤖' },
     { id: 'history', label: t('nav.history'), icon: '📜' },
     { id: 'analytics', label: t('nav.analytics'), icon: '📊' },
+    { id: 'profile', label: t('nav.profile'), icon: '👨‍💻' },
     { id: 'admin', label: t('nav.admin'), icon: '⚙️', adminOnly: true },
   ];
 

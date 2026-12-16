@@ -339,6 +339,19 @@ export const revokeUserSessionsAdmin = async (userId: string) =>
     method: 'POST',
   });
 
+/** Sends a direct contact or opportunity inquiry email to the project owner. */
+export const sendContactInquiry = async (payload: {
+  subject: string;
+  message: string;
+  phone?: string;
+  organization?: string;
+}) =>
+  requestJson<{ delivered: boolean; recipient: string; message?: string }>('/api/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
 /**
  * Verifies active session on initial page load.
  * Supports seamless daily (24-hour) auto-login and automatic refresh token rotation.

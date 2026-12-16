@@ -45,6 +45,7 @@ import ApkView from './components/ApkView.tsx';
 import LoginPage from './components/LoginPage.tsx';
 import HistoryView from './components/HistoryView.tsx';
 import AnalyticsView from './components/AnalyticsView.tsx';
+import ProfileView from './components/ProfileView.tsx';
 import AdminView from './components/AdminView.tsx';
 import { I18nProvider, useI18n } from './I18n.tsx';
 import { search, getRecent, logout, ensureSession, type User } from './api.ts';
@@ -313,7 +314,14 @@ function Dashboard() {
         </main>
       )}
 
-      {/* TAB 5: Administrator Controls (Model Retraining, Feed Sync, Syndicate Correlation) */}
+      {/* TAB 5: Developer Profile & Direct Contact Page */}
+      {activeTab === 'profile' && (
+        <main className="flex-1">
+          <ProfileView user={user} />
+        </main>
+      )}
+
+      {/* TAB 6: Administrator Controls (Model Retraining, Feed Sync, Syndicate Correlation) */}
       {activeTab === 'admin' && user.role === 'admin' && (
         <main className="flex-1">
           <AdminView />

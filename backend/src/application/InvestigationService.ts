@@ -31,14 +31,17 @@
  * ============================================================================
  */
 
+import { detectIndicator } from '../domain/detect.ts';
 import { isAsset, normalize } from '../domain/normalize.ts';
 import { buildChangeVector } from '../domain/changeVector.ts';
 import { verifyEmail } from '../domain/emailVerify.ts';
+import { verifyPackage } from '../domain/packageVerify.ts';
 import { verifyPhone } from '../domain/phoneVerify.ts';
 import type { EdgeRecord, NodeRecord } from '../domain/graph.ts';
 import type {
   AssetView,
   Assessment,
+  Brand,
   ClusterInfo,
   Facts,
   Flag,
@@ -48,6 +51,7 @@ import type {
   LinkEvidence,
   NodeRow,
   NodeType,
+  PlayAppFacts,
   TopCluster,
 } from '../domain/types.ts';
 import type { AssessmentService } from './AssessmentService.ts';
@@ -92,15 +96,18 @@ export class InvestigationService {
   private readonly reader: GraphReader;
   private readonly clusters: ClusterStore;
   private readonly assessment: AssessmentService;
+  private readonly brands: Brand[];
 
   constructor(
     reader: GraphReader,
     clusters: ClusterStore,
-    assessment: AssessmentService
+    assessment: AssessmentService,
+    brands: Brand[] = []
   ) {
     this.reader = reader;
     this.clusters = clusters;
     this.assessment = assessment;
+    this.brands = brands;
   }
 
   /**
@@ -110,6 +117,12 @@ export class InvestigationService {
    * @returns The matching node, or null if not yet present in our knowledge base.
    */
   async findNode(q: string): Promise<NodeRow | null> {
+    const det = detectIndicator(q);
+    if (det.kind === 'package') {
+      const n = await this.reader.getNode(`package:${det.value}`);
+      return n ? { id: n.id, type: n.type, value: n.value } : null;
+    }
+
     // Generate candidate node IDs across all valid node types
     const candidates = SEARCH_ORDER.map((t) => `${t}:${normalize(t, q)}`);
     const found = new Map((await this.reader.getNodes(candidates)).map((n) => [n.id, n]));
@@ -191,7 +204,9 @@ export class InvestigationService {
     // ------------------------------------------------------------------------
     // PHASE 3 & 4: Shared Infrastructure Graph Assembly & Pruning
     // ------------------------------------------------------------------------
-    const edges = await this.reader.edgesTouching(assetIds);
+    const edges = assetIds.length
+      ? await this.reader.edgesTouching(assetIds)
+      : await this.reader.edgesTouching([start.id]);
     const attrCount = new Map<string, number>();
     const seen = new Set<string>();
     const edgeRows: GraphLink[] = [];
@@ -291,10 +306,22 @@ export class InvestigationService {
 
     const flaggedCount = assets.filter((a) => (a.assessment.score ?? 0) >= 30).length;
 
+    let playAppFacts: PlayAppFacts | null = null;
+    let packageAssessment: Assessment | null = null;
+    if (start.type === 'package') {
+      const startRecord = records.get(start.id);
+      if (startRecord) {
+        const pkgEdges = edges.length ? edges : await this.reader.edgesTouching([start.id]);
+        const pkgEval = verifyPackage(startRecord, pkgEdges, this.brands, assets);
+        playAppFacts = pkgEval.facts;
+        packageAssessment = pkgEval.assessment;
+      }
+    }
+
     // Determine verdict for the queried indicator
     const assessment: Assessment = isAsset(start.type)
       ? assessments.get(start.id) ?? NONE
-      : {
+      : packageAssessment ?? {
           level: 'info',
           score: null,
           reasons: [
@@ -309,7 +336,7 @@ export class InvestigationService {
     const changeVector = buildChangeVector(start, clusters, edgeRows, records);
 
     // Verify communication identifiers (e.g., disposable email check, TRAI DLT validation)
-    const emailFacts = start.type === 'email' ? verifyEmail(start.value).facts : null;
+    const emailFacts = start.type === 'email' ? verifyEmail(start.value, this.brands).facts : null;
     const phoneFacts = start.type === 'phone' ? verifyPhone(start.value).facts : null;
 
     return {
@@ -326,6 +353,7 @@ export class InvestigationService {
       changeVector,
       emailFacts,
       phoneFacts,
+      playAppFacts,
     };
   }
 }

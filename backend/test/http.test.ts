@@ -84,5 +84,52 @@ test('end to end over HTTP: register, search, history, analytics, logout, access
     assert.equal((await call('GET', '/api/auth/me', undefined, 'garbage')).status, 401);
     const h = (await call('GET', '/api/health')).headers;
     assert.equal(h.get('x-content-type-options'), 'nosniff'); assert.equal(h.get('cache-control'), 'no-store');
+
+    // Long-lived session, explicit token revocation, and admin auth audit + kill-switch endpoints
+    const longLogin = await call('POST', '/api/auth/login', {
+      email: 'user@example.com',
+      password: 'another-password',
+      rememberMe: true,
+    });
+    assert.equal(longLogin.status, 200);
+    assert.equal(longLogin.body.sessionType, 'long_lived');
+    assert.ok(longLogin.body.refreshExpiresAt);
+
+    const sessions = await call('GET', '/api/auth/sessions', undefined, longLogin.body.token);
+    assert.equal(sessions.status, 200);
+    assert.ok(Array.isArray(sessions.body.sessions) && sessions.body.sessions.length >= 1);
+
+    // Non-admin cannot access admin audit logs or revoke another user
+    assert.equal((await call('GET', '/api/admin/auth-logs', undefined, longLogin.body.token)).status, 403);
+    assert.equal((await call('POST', `/api/admin/users/${admin.user.id}/revoke`, undefined, longLogin.body.token)).status, 403);
+
+    // Admin fetches audit logs & benchmark, then revokes user's tokens
+    const auditBefore = await call('GET', '/api/admin/auth-logs?limit=25', undefined, admin.token);
+    assert.equal(auditBefore.status, 200);
+    assert.ok(auditBefore.body.benchmark.logins >= 2);
+    assert.ok(auditBefore.body.benchmark.failedLogins >= 1);
+    assert.ok(Array.isArray(auditBefore.body.logs) && auditBefore.body.logs.length >= 4);
+
+    const adminRevoke = await call('POST', `/api/admin/users/${user.user.id}/revoke`, undefined, admin.token);
+    assert.equal(adminRevoke.status, 200);
+    assert.equal(adminRevoke.body.email, 'user@example.com');
+    assert.equal((await call('GET', '/api/auth/me', undefined, longLogin.body.token)).status, 401);
+
+    // Explicit /api/auth/revoke-token on a fresh login
+    const secondLogin = await call('POST', '/api/auth/login', {
+      email: 'user@example.com',
+      password: 'another-password',
+    });
+    assert.equal(secondLogin.status, 200);
+    const explicitRevoke = await call(
+      'POST',
+      '/api/auth/revoke-token',
+      { refreshToken: secondLogin.body.refreshToken, revokeCurrentJwt: true },
+      secondLogin.body.token
+    );
+    assert.equal(explicitRevoke.status, 200);
+    assert.equal(explicitRevoke.body.revokedSession, true);
+    assert.equal(explicitRevoke.body.revokedJwt, true);
+    assert.equal((await call('GET', '/api/auth/me', undefined, secondLogin.body.token)).status, 401);
   } finally { await close(); }
 });

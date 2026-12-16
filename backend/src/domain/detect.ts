@@ -37,6 +37,7 @@ export type IndicatorKind =
   | 'tracker'
   | 'email'
   | 'phone'
+  | 'package'
   | 'message'
   | 'unknown';
 
@@ -116,6 +117,29 @@ export const isMessage = (s: string): boolean => {
  * and supports Internationalized Domain Names (Punycode xn--).
  */
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$/i;
+const PACKAGE_ID = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
+
+/**
+ * Extracts an Android package ID from a Google Play Store URL, `market://details?id=...`,
+ * or explicit `pkg:`/`package:` prefix.
+ */
+export function extractPlayStorePackage(input: string): string | null {
+  const v = input.trim();
+  const prefixMatch = v.match(/^(?:pkg|package):([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)+)$/i);
+  if (prefixMatch) return prefixMatch[1]!.toLowerCase();
+
+  const candidateUrl = /^play\.google\.com\//i.test(v) ? `https://${v}` : v;
+  if (/^(?:https?:\/\/play\.google\.com\/store\/apps\/details|market:\/\/details)/i.test(candidateUrl)) {
+    try {
+      const u = new URL(candidateUrl);
+      const id = u.searchParams.get('id')?.trim() ?? '';
+      if (PACKAGE_ID.test(id)) return id.toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 // ----------------------------------------------------------------------------------------------------
 // MAIN INDICATOR CLASSIFIER FUNCTION
@@ -133,7 +157,11 @@ export function detectIndicator(input: string): Detected {
   // 1. Check if the user pasted a raw phishing message
   if (isMessage(v)) return { kind: 'message', value: v };
 
-  // 2. If the user pasted a full URL (e.g. https://bad-site.org/index.php), extract the hostname
+  // 2. Check for Google Play Store URL / market:// link / explicit package prefix before stripping URL path
+  const playPkg = extractPlayStorePackage(v);
+  if (playPkg) return { kind: 'package', value: playPkg };
+
+  // 3. If the user pasted a full URL (e.g. https://bad-site.org/index.php), extract the hostname
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) {
     try {
       v = new URL(v).hostname;

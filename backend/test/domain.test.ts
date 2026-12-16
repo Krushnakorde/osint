@@ -138,6 +138,16 @@ test('searching infrastructure (an IP) summarises it; facts explain a domain; re
   assert.ok((await s.assessment.recentFlagged(10)).some((i) => i.value === 'a-bad.example'));
 });
 
+test('verdict: cached or offline fraud wallets in fraud-wallets.json are flagged high immediately', async () => {
+  const addr = '12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw';
+  const { s } = await world([{ wallets: [addr] }]);
+  const inv = await s.investigation.investigate(addr);
+  assert.ok(inv.found);
+  assert.equal(inv.assessment.level, 'high');
+  assert.equal(inv.assessment.score, 75);
+  assert.ok(inv.assessment.reasons.some((r) => r.code === 'blocklisted'));
+});
+
 test('evaluation harness: synthetic data gives sensible accuracy and near-zero false positives', async () => {
   const res = await evaluate(generateDataset({ campaigns: 10, noise: 30, seed: 1 }));
   assert.ok(res.metrics.correlationAccuracyPct > 40, `accuracy ${res.metrics.correlationAccuracyPct}`);

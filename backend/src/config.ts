@@ -78,8 +78,10 @@ export interface Config {
   mongoUrl: string;                  // MongoDB Atlas connection string URI
   jwtSecret: string;                 // Secret key used to sign and verify JSON Web Tokens (JWT)
   jwtTtlHours: number;               // Access token validity period in hours (default: 24 = 1 day for daily auto-login)
-  jwtRefreshTtlDays: number;         // Rotatable refresh token validity period in days (default: 7 days)
+  jwtRefreshTtlDays: number;         // Standard rotatable refresh token validity period in days (default: 7 days)
+  jwtLongRefreshTtlDays: number;     // Long-lived ("Remember me") rotatable refresh token validity in days (default: 30 days)
   adminEmails: string[];             // List of user emails automatically assigned the 'admin' role
+  adminNotifyEmails: string[];       // Emails notified whenever a new user registers on the platform
   corsOrigin: string;                // Allowed Cross-Origin Resource Sharing origin for web clients
   loginMaxAttempts: number;          // Maximum failed login attempts allowed before brute-force lockout
   loginWindowMinutes: number;        // Lockout duration window in minutes (default: 15 minutes)
@@ -103,6 +105,15 @@ export interface Config {
   allowedHostPatterns: RegExp[];     // Regular expressions matching permitted registry redirect hosts
   brandsFile: string;                // Absolute path to the protected brand names JSON definition
   benignFile: string;                // Absolute path to the benign top domains list
+  walletsFile: string;               // Absolute path to curated known-fraud/sanctioned crypto wallets list
+  smtp: {                            // Outbound transactional SMTP configuration (e.g. Gmail App Password)
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    pass: string;
+    from: string;
+  };
 }
 
 /**
@@ -114,14 +125,23 @@ export const config: Config = {
 
   // Storage Mode: 'mongo' connects to MongoDB Atlas; 'memory' runs ephemeral mock store
   storage: process.env.STORAGE === 'memory' ? 'memory' : 'mongo',
-  mongoUrl: process.env.MONGO_URL || 'mongodb://127.0.0.1:27017/osint',
+  mongoUrl: process.env.MONGO_URL || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/osint',
 
   // Authentication & Session Security:
   // Note: A missing secret is only tolerated in demo/memory mode; Mongo mode requires a secure key.
   jwtSecret: process.env.JWT_SECRET || '',
   jwtTtlHours: num('JWT_TTL_HOURS', 24),
   jwtRefreshTtlDays: num('JWT_REFRESH_TTL_DAYS', 7),
+  jwtLongRefreshTtlDays: num('JWT_LONG_REFRESH_TTL_DAYS', 30),
   adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  adminNotifyEmails: (() => {
+    const explicit = (process.env.ADMIN_NOTIFY_EMAILS || process.env.ADMIN_NOTIFY_EMAIL || '')
+      .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (explicit.length) return explicit;
+    const admins = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const smtpUser = (process.env.SMTP_USER || '').trim().toLowerCase();
+    return [...new Set([...admins, ...(smtpUser ? [smtpUser] : [])])];
+  })(),
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
 
   // Rate Limiting & Brute Force Protection:
@@ -166,8 +186,18 @@ export const config: Config = {
     'raw.githubusercontent.com',   // Benign Domain & Known Malicious Indicators Feeds
     'openphish.com',               // OpenPhish Community Phishing Feed
     'certstream.calidog.io',       // Real-time SSL Certificate Transparency Stream
+    'play.google.com',             // Public Google Play Store App Metadata (passive listing only)
   ],
   allowedHostPatterns: [/^rdap\./], // Regional Internet Registries (RIRs) e.g., rdap.arin.net, rdap.apnic.net
   brandsFile: path.join(root, 'data', 'brands.json'),
   benignFile: path.join(root, 'data', 'benign-domains.txt'),
+  walletsFile: path.join(root, 'data', 'fraud-wallets.json'),
+  smtp: {
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: num('SMTP_PORT', 465),
+    secure: flag('SMTP_SECURE', num('SMTP_PORT', 465) === 465),
+    user: (process.env.SMTP_USER || '').trim(),
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+    from: (process.env.SMTP_FROM || process.env.SMTP_USER || '').trim(),
+  },
 };

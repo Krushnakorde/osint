@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import * as A from '../../domain/analytics.ts';
 import type {
-  AnalyticsRepository, DayCount, ModelDoc, ModelRepository, NewSearchEvent, NewUser, RefreshTokenRecord,
+  AnalyticsRepository, AuthBenchmark, AuthEventType, AuthLogRecord, AuthLogRepository,
+  DayCount, ModelDoc, ModelRepository, NewAuthLog, NewSearchEvent, NewUser, RefreshTokenRecord,
   RefreshTokenRepository, RevokedTokenRepository, Scope, SearchEvent,
-  SearchEventRepository, Slice, TopQuery, TopUser, Totals, UserRecord, UserRepository,
+  SearchEventRepository, SessionType, Slice, TopQuery, TopUser, Totals, UserRecord, UserRepository,
 } from '../../application/ports.ts';
 
 export class MemoryUserRepository implements UserRepository {
@@ -44,9 +45,10 @@ export class MemoryRevokedTokenRepository implements RevokedTokenRepository {
 export class MemoryRefreshTokenRepository implements RefreshTokenRepository {
   private tokens = new Map<string, RefreshTokenRecord>();
 
-  async create(token: { id: string; userId: string; familyId: string; fingerprint: string; expiresAt: Date }): Promise<void> {
+  async create(token: { id: string; userId: string; familyId: string; fingerprint: string; sessionType?: SessionType; expiresAt: Date }): Promise<void> {
     this.tokens.set(token.id, {
       ...token,
+      sessionType: token.sessionType ?? 'standard',
       isUsed: false,
       isRevoked: false,
       createdAt: new Date().toISOString(),
@@ -71,12 +73,93 @@ export class MemoryRefreshTokenRepository implements RefreshTokenRepository {
     }
   }
 
+  async revokeById(id: string, userId: string): Promise<boolean> {
+    const t = this.tokens.get(id);
+    if (!t || t.userId !== userId) return false;
+    await this.revokeFamily(t.familyId);
+    return true;
+  }
+
   async revokeAllForUser(userId: string): Promise<void> {
     for (const t of this.tokens.values()) {
       if (t.userId === userId) {
         t.isRevoked = true;
       }
     }
+  }
+
+  async listActiveForUser(userId: string, nowMs = Date.now()): Promise<RefreshTokenRecord[]> {
+    return [...this.tokens.values()]
+      .filter((t) => t.userId === userId && !t.isUsed && !t.isRevoked && t.expiresAt.getTime() > nowMs)
+      .map((t) => ({ ...t }))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+
+  async countActive(nowMs = Date.now()): Promise<number> {
+    let c = 0;
+    for (const t of this.tokens.values()) {
+      if (!t.isUsed && !t.isRevoked && t.expiresAt.getTime() > nowMs) c++;
+    }
+    return c;
+  }
+}
+
+const pct = (arr: number[], p: number): number => {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] ?? 0;
+};
+const avg = (arr: number[]): number => (arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : 0);
+
+export class MemoryAuthLogRepository implements AuthLogRepository {
+  private logs: (AuthLogRecord & { _seq: number })[] = [];
+  private seq = 0;
+  private readonly refreshRepo?: RefreshTokenRepository;
+
+  constructor(refreshRepo?: RefreshTokenRepository) {
+    this.refreshRepo = refreshRepo;
+  }
+
+  async add(log: NewAuthLog): Promise<AuthLogRecord> {
+    const rec: AuthLogRecord & { _seq: number } = {
+      ...log,
+      id: crypto.randomUUID(),
+      createdAt: log.createdAt ?? new Date().toISOString(),
+      _seq: ++this.seq,
+    };
+    this.logs.push(rec);
+    const { _seq, ...clean } = rec;
+    return { ...clean };
+  }
+
+  async listRecent(opts: { limit: number; userId?: string }): Promise<AuthLogRecord[]> {
+    return this.logs
+      .filter((l) => !opts.userId || l.userId === opts.userId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b._seq - a._seq))
+      .slice(0, opts.limit)
+      .map(({ _seq, ...clean }) => ({ ...clean }));
+  }
+
+  async benchmark(since?: Date): Promise<AuthBenchmark> {
+    const sinceIso = since?.toISOString();
+    const rows = sinceIso ? this.logs.filter((l) => l.createdAt >= sinceIso) : this.logs;
+    const isRevoke = (e: AuthEventType) => e === 'revoke_all' || e === 'revoke_session' || e === 'revoke_user';
+    const loginLat = rows.filter((l) => l.event === 'login').map((l) => l.latencyMs);
+    const allLat = rows.map((l) => l.latencyMs);
+    return {
+      totalEvents: rows.length,
+      logins: rows.filter((l) => l.event === 'login').length,
+      failedLogins: rows.filter((l) => l.event === 'login_failed').length,
+      registrations: rows.filter((l) => l.event === 'register').length,
+      refreshes: rows.filter((l) => l.event === 'refresh').length,
+      revocations: rows.filter((l) => isRevoke(l.event)).length,
+      longLivedSessions: rows.filter((l) => (l.event === 'login' || l.event === 'register') && l.sessionType === 'long_lived').length,
+      meanLoginLatencyMs: +avg(loginLat).toFixed(2),
+      p95LoginLatencyMs: +pct(loginLat, 95).toFixed(2),
+      meanOverallLatencyMs: +avg(allLat).toFixed(2),
+      p95OverallLatencyMs: +pct(allLat, 95).toFixed(2),
+      activeSessions: this.refreshRepo ? await this.refreshRepo.countActive() : 0,
+    };
   }
 }
 

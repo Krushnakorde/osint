@@ -45,19 +45,36 @@ import crypto from 'node:crypto';
 import type { Config } from '../config.ts';
 import { AppError } from '../domain/errors.ts';
 import type { PublicUser } from '../domain/types.ts';
+import { MemoryAuthLogRepository } from '../infrastructure/memory/MemoryRepositories.ts';
 import { computeFingerprint } from '../infrastructure/security/crypto.ts';
 import type {
+  ActiveSessionInfo,
   AttemptLimiter,
+  AuthAuditSummary,
+  AuthBenchmark,
+  AuthEventType,
+  AuthLogRecord,
+  AuthLogRepository,
   Clock,
+  EmailMessage,
+  EmailSender,
   PasswordHasher,
   RefreshTokenRepository,
   RevokedTokenRepository,
+  SessionType,
   TokenClaims,
   TokenService,
   UserRecord,
   UserRepository,
 } from './ports.ts';
+export type { ActiveSessionInfo, AuthAuditSummary };
 import { systemClock } from './ports.ts';
+import {
+  buildNewUserAdminAlertEmail,
+  buildPasswordResetEmail,
+  buildSecurityAlertEmail,
+  buildWelcomeEmail,
+} from './emailTemplates.ts';
 
 /** RFC 5322 simplified email validation regular expression. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -73,6 +90,8 @@ export interface AuthResult {
   token: string;
   refreshToken: string;
   expiresAt: string;
+  refreshExpiresAt: string;
+  sessionType: SessionType;
   user: PublicUser;
 }
 
@@ -128,8 +147,15 @@ export class AuthService {
   private readonly revoked: RevokedTokenRepository;
   private readonly refreshTokens: RefreshTokenRepository;
   private readonly limiter: AttemptLimiter;
-  private readonly cfg: Pick<Config, 'adminEmails'> & { jwtRefreshTtlDays?: number; jwtSecret?: string };
+  private readonly cfg: Pick<Config, 'adminEmails'> & {
+    jwtRefreshTtlDays?: number;
+    jwtLongRefreshTtlDays?: number;
+    jwtSecret?: string;
+    adminNotifyEmails?: string[];
+  };
   private readonly clock: Clock;
+  private readonly mailer?: EmailSender;
+  private readonly authLogs: AuthLogRepository;
   /** Pre-calculated dummy hash used to equalize execution times during failed logins */
   private readonly dummyHash: Promise<string>;
   /** In-memory store for active password reset verification codes */
@@ -145,8 +171,15 @@ export class AuthService {
     revoked: RevokedTokenRepository,
     refreshTokens: RefreshTokenRepository,
     limiter: AttemptLimiter,
-    cfg: Pick<Config, 'adminEmails'> & { jwtRefreshTtlDays?: number; jwtSecret?: string },
-    clock: Clock = systemClock
+    cfg: Pick<Config, 'adminEmails'> & {
+      jwtRefreshTtlDays?: number;
+      jwtLongRefreshTtlDays?: number;
+      jwtSecret?: string;
+      adminNotifyEmails?: string[];
+    },
+    clock: Clock = systemClock,
+    mailer?: EmailSender,
+    authLogs?: AuthLogRepository
   ) {
     this.users = users;
     this.hasher = hasher;
@@ -156,8 +189,56 @@ export class AuthService {
     this.limiter = limiter;
     this.cfg = cfg;
     this.clock = clock;
+    this.mailer = mailer;
+    this.authLogs = authLogs ?? new MemoryAuthLogRepository(refreshTokens);
     // Compute a dummy hash once at startup for timing-attack equalization
     this.dummyHash = hasher.hash('timing-equaliser');
+  }
+
+  private async recordLog(entry: {
+    event: AuthEventType;
+    success: boolean;
+    userId?: string;
+    email: string;
+    role?: UserRecord['role'];
+    clientContext?: ClientContext;
+    sessionType?: SessionType;
+    t0: bigint;
+    reason?: string;
+  }): Promise<void> {
+    try {
+      const latencyMs = +(Number(process.hrtime.bigint() - entry.t0) / 1e6).toFixed(2);
+      const ip = entry.clientContext?.ip || 'unknown';
+      const userAgent = entry.clientContext?.userAgent || '';
+      const fingerprint = computeFingerprint(ip, userAgent);
+      await this.authLogs.add({
+        event: entry.event,
+        success: entry.success,
+        userId: entry.userId,
+        email: entry.email,
+        role: entry.role,
+        ip,
+        userAgent,
+        fingerprint,
+        sessionType: entry.sessionType,
+        latencyMs,
+        reason: entry.reason,
+        createdAt: new Date(this.clock.now()).toISOString(),
+      });
+    } catch (err) {
+      console.warn(`[auth-log] failed to record ${entry.event}: ${(err as Error).message}`);
+    }
+  }
+
+  private async sendEmailSafe(msg: EmailMessage): Promise<boolean> {
+    if (!this.mailer?.isConfigured) return false;
+    try {
+      await this.mailer.send(msg);
+      return true;
+    } catch (e) {
+      console.warn(`[email] failed to send "${msg.subject}" to ${msg.to}: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /**
@@ -273,11 +354,13 @@ export class AuthService {
       residentialAddress?: unknown;
       phone?: unknown;
       businessNature?: unknown;
+      rememberMe?: unknown;
       captchaToken?: unknown;
       captchaAnswer?: unknown;
     },
     clientContext?: ClientContext
   ): Promise<AuthResult> {
+    const t0 = process.hrtime.bigint();
     const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
     const password = typeof input.password === 'string' ? input.password : '';
     const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
@@ -366,14 +449,51 @@ export class AuthService {
       businessNature: businessNature || 'general_people',
     });
 
-    // 10. Issue cryptographic token pair
-    return this.issueSession(user, clientContext);
+    // 10. Determine session duration (standard 7d vs long_lived 30d)
+    const sessionType: SessionType = input.rememberMe === true ? 'long_lived' : 'standard';
+
+    // 11. Dispatch welcome email to user + admin registration notification asynchronously
+    void this.sendEmailSafe(buildWelcomeEmail(user.email, user.name, user.role));
+    const notifyList = Array.from(
+      new Set((this.cfg.adminNotifyEmails ?? this.cfg.adminEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))
+    );
+    for (const adminTo of notifyList) {
+      void this.sendEmailSafe(
+        buildNewUserAdminAlertEmail(
+          adminTo,
+          {
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            businessNature: user.businessNature,
+            phone: user.phone,
+          },
+          clientContext
+        )
+      );
+    }
+
+    // 12. Record benchmarked registration audit log
+    await this.recordLog({
+      event: 'register',
+      success: true,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      clientContext,
+      sessionType,
+      t0,
+    });
+
+    // 13. Issue cryptographic token pair
+    return this.issueSession(user, clientContext, undefined, sessionType);
   }
 
   /**
-   * Authenticates user credentials with timing-attack mitigation and brute-force protection.
+   * Authenticates user credentials with timing-attack mitigation, brute-force protection,
+   * and hrtime latency benchmarking into the auth audit log.
    *
-   * @param input Credentials containing email, password, and optional CAPTCHA.
+   * @param input Credentials containing email, password, rememberMe, and optional CAPTCHA.
    * @param clientKey IP or client signature used for tracking failed attempts.
    * @param clientContext Optional client IP/UserAgent for fingerprint binding.
    */
@@ -381,15 +501,18 @@ export class AuthService {
     input: {
       email?: unknown;
       password?: unknown;
+      rememberMe?: unknown;
       captchaToken?: unknown;
       captchaAnswer?: unknown;
     },
     clientKey: string,
     clientContext?: ClientContext
   ): Promise<AuthResult> {
+    const t0 = process.hrtime.bigint();
     const ctx = clientContext ?? { ip: clientKey };
     const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
     const password = typeof input.password === 'string' ? input.password : '';
+    const sessionType: SessionType = input.rememberMe === true ? 'long_lived' : 'standard';
     const key = `${clientKey}|${email}`;
 
     // 1. CAPTCHA verification (if supplied by caller)
@@ -400,6 +523,15 @@ export class AuthService {
     // 2. Enforce rate limiting to stop brute force dictionary attacks
     const wait = this.limiter.retryAfter(key, this.clock.now());
     if (wait > 0) {
+      await this.recordLog({
+        event: 'login_failed',
+        success: false,
+        email: email || 'unknown',
+        clientContext: ctx,
+        sessionType,
+        t0,
+        reason: 'too_many_attempts',
+      });
       throw new AppError(
         429,
         'too_many_attempts',
@@ -407,10 +539,10 @@ export class AuthService {
       );
     }
 
-    // 2. Fetch user record if it exists
+    // 3. Fetch user record if it exists
     const user = await this.users.findByEmail(email);
 
-    // 3. Constant-time password verification:
+    // 4. Constant-time password verification:
     // If user exists: verify against user.passwordHash
     // If user DOES NOT exist: verify against precomputed dummyHash
     // In both cases, the exact same heavy scrypt calculation runs!
@@ -418,14 +550,37 @@ export class AuthService {
 
     if (!user || !ok) {
       this.limiter.recordFailure(key, this.clock.now());
+      await this.recordLog({
+        event: 'login_failed',
+        success: false,
+        userId: user?.id,
+        email: email || 'unknown',
+        role: user?.role,
+        clientContext: ctx,
+        sessionType,
+        t0,
+        reason: 'bad_credentials',
+      });
       throw new AppError(401, 'bad_credentials', 'Wrong email or password.');
     }
 
-    // 4. Reset rate limit counter on successful login
+    // 5. Reset rate limit counter on successful login and touch login timestamp
     this.limiter.reset(key);
     await this.users.touchLogin(user.id);
 
-    return this.issueSession(user, ctx);
+    // 6. Record benchmarked login audit log
+    await this.recordLog({
+      event: 'login',
+      success: true,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      clientContext: ctx,
+      sessionType,
+      t0,
+    });
+
+    return this.issueSession(user, ctx, undefined, sessionType);
   }
 
   /**
@@ -440,6 +595,7 @@ export class AuthService {
     refreshTokenString: string,
     clientContext?: ClientContext
   ): Promise<AuthResult> {
+    const t0 = process.hrtime.bigint();
     if (!refreshTokenString || typeof refreshTokenString !== 'string') {
       throw new AppError(400, 'invalid_refresh_token', 'Refresh token is required.');
     }
@@ -456,6 +612,18 @@ export class AuthService {
       await this.refreshTokens.revokeFamily(rec.familyId);
       // 2. Kill all active access tokens for this user globally
       await this.users.incrementTokenVersion(rec.userId);
+      const compromisedUser = await this.users.findById(rec.userId);
+      await this.recordLog({
+        event: 'revoke_user',
+        success: false,
+        userId: rec.userId,
+        email: compromisedUser?.email ?? rec.userId,
+        role: compromisedUser?.role,
+        clientContext,
+        sessionType: rec.sessionType,
+        t0,
+        reason: 'token_reuse_detected',
+      });
       // 3. Alert / error
       throw new AppError(
         401,
@@ -491,8 +659,20 @@ export class AuthService {
       throw new AppError(401, 'user_not_found', 'User account not found.');
     }
 
-    // Issue rotated token pair in the same token family
-    return this.issueSession(user, clientContext, rec.familyId);
+    // Issue rotated token pair in the same token family, preserving standard/long-lived session tier
+    const sessionType = rec.sessionType ?? 'standard';
+    const next = await this.issueSession(user, clientContext, rec.familyId, sessionType);
+    await this.recordLog({
+      event: 'refresh',
+      success: true,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      clientContext,
+      sessionType,
+      t0,
+    });
+    return next;
   }
 
   /**
@@ -500,9 +680,110 @@ export class AuthService {
    * Increments the user's tokenVersion in the database, instantly invalidating ALL
    * active access tokens worldwide, and revokes all refresh tokens.
    */
-  async revokeAll(userId: string): Promise<void> {
+  async revokeAll(userId: string, clientContext?: ClientContext): Promise<void> {
+    const t0 = process.hrtime.bigint();
     await this.users.incrementTokenVersion(userId);
     await this.refreshTokens.revokeAllForUser(userId);
+    const u = await this.users.findById(userId);
+    await this.recordLog({
+      event: 'revoke_all',
+      success: true,
+      userId,
+      email: u?.email ?? userId,
+      role: u?.role,
+      clientContext,
+      t0,
+    });
+  }
+
+  /**
+   * Explicitly revokes a specific refresh session (by refreshToken or sessionId) and/or the current access JWT.
+   */
+  async revokeToken(
+    user: PublicUser,
+    claims: TokenClaims,
+    opts: { refreshToken?: string; sessionId?: string; revokeCurrentJwt?: boolean } = {},
+    clientContext?: ClientContext
+  ): Promise<{ revokedSession: boolean; revokedJwt: boolean }> {
+    const t0 = process.hrtime.bigint();
+    let revokedSession = false;
+    const target = (opts.sessionId || opts.refreshToken || '').trim();
+    if (target) {
+      revokedSession = await this.refreshTokens.revokeById(target, user.id);
+    }
+    let revokedJwt = false;
+    if (opts.revokeCurrentJwt !== false && !opts.sessionId) {
+      await this.revoked.revoke(claims.jti, new Date(claims.exp * 1000));
+      revokedJwt = true;
+    }
+    await this.recordLog({
+      event: 'revoke_session',
+      success: revokedSession || revokedJwt,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      clientContext,
+      t0,
+      reason: target ? 'session_revoked' : 'jwt_revoked',
+    });
+    return { revokedSession, revokedJwt };
+  }
+
+  /**
+   * Administrator Kill-Switch: Revokes all active access & refresh tokens for any target user.
+   */
+  async revokeUserSessions(
+    targetUserId: string,
+    actorEmail: string,
+    clientContext?: ClientContext
+  ): Promise<{ email: string }> {
+    const t0 = process.hrtime.bigint();
+    const target = await this.users.findById(targetUserId);
+    if (!target) throw new AppError(404, 'user_not_found', 'Target user account not found.');
+    await this.users.incrementTokenVersion(target.id);
+    await this.refreshTokens.revokeAllForUser(target.id);
+    await this.recordLog({
+      event: 'revoke_user',
+      success: true,
+      userId: target.id,
+      email: target.email,
+      role: target.role,
+      clientContext,
+      t0,
+      reason: `revoked_by:${actorEmail}`,
+    });
+    void this.sendEmailSafe(
+      buildSecurityAlertEmail(
+        target.email,
+        target.name,
+        'All Active Sessions Revoked',
+        `An administrator (${actorEmail}) terminated all active tokens and sessions for your account.`
+      )
+    );
+    return { email: target.email };
+  }
+
+  /** Lists non-expired, non-revoked refresh token sessions for a user. */
+  async listActiveSessions(userId: string): Promise<ActiveSessionInfo[]> {
+    const rows = await this.refreshTokens.listActiveForUser(userId, this.clock.now());
+    return rows.map((r) => ({
+      id: r.id,
+      familyId: r.familyId,
+      sessionType: r.sessionType ?? 'standard',
+      fingerprint: r.fingerprint,
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt.toISOString(),
+    }));
+  }
+
+  /** Returns login/auth audit logs and live latency benchmarking metrics. */
+  async getAuthLogsAndBenchmark(opts: { limit?: number; userId?: string } = {}): Promise<AuthAuditSummary> {
+    const limit = Math.min(Math.max(1, opts.limit ?? 50), 200);
+    const [logs, benchmark] = await Promise.all([
+      this.authLogs.listRecent({ limit, userId: opts.userId }),
+      this.authLogs.benchmark(),
+    ]);
+    return { logs, benchmark };
   }
 
   /**
@@ -511,7 +792,8 @@ export class AuthService {
    * @param claims The claims of the active token to revoke.
    * @param refreshTokenString Optional active refresh token string to revoke its family.
    */
-  async logout(claims: TokenClaims, refreshTokenString?: string): Promise<void> {
+  async logout(claims: TokenClaims, refreshTokenString?: string, clientContext?: ClientContext): Promise<void> {
+    const t0 = process.hrtime.bigint();
     await this.revoked.revoke(claims.jti, new Date(claims.exp * 1000));
     if (refreshTokenString && typeof refreshTokenString === 'string') {
       const rec = await this.refreshTokens.findById(refreshTokenString.trim());
@@ -519,6 +801,16 @@ export class AuthService {
         await this.refreshTokens.revokeFamily(rec.familyId);
       }
     }
+    const u = await this.users.findById(claims.sub);
+    await this.recordLog({
+      event: 'logout',
+      success: true,
+      userId: claims.sub,
+      email: u?.email ?? claims.sub,
+      role: u?.role,
+      clientContext,
+      t0,
+    });
   }
 
   /**
@@ -594,10 +886,12 @@ export class AuthService {
       attempts: 0,
     });
 
+    const delivered = await this.sendEmailSafe(buildPasswordResetEmail(user.email, user.name, code, 15));
+
     return {
       success: true,
       message: 'If an account exists with this email, a 6-digit reset code has been sent.',
-      resetCode: code, // Conveniently returned for evaluation and local environments
+      ...(delivered ? {} : { resetCode: code }), // Only expose demo code when SMTP delivery is unavailable
     };
   }
 
@@ -648,6 +942,18 @@ export class AuthService {
     // Invalidate reset code
     this.resetTokens.delete(email);
 
+    const updatedUser = await this.users.findById(record.userId);
+    if (updatedUser) {
+      void this.sendEmailSafe(
+        buildSecurityAlertEmail(
+          updatedUser.email,
+          updatedUser.name,
+          'Password Reset Completed',
+          'Your account password was successfully updated.'
+        )
+      );
+    }
+
     return {
       success: true,
       message: 'Password has been successfully updated. You may now log in with your new credentials.',
@@ -661,7 +967,8 @@ export class AuthService {
   private async issueSession(
     user: UserRecord,
     clientContext?: ClientContext,
-    existingFamilyId?: string
+    existingFamilyId?: string,
+    sessionType: SessionType = 'standard'
   ): Promise<AuthResult> {
     const fgp = computeFingerprint(clientContext?.ip, clientContext?.userAgent);
     const { token, claims } = this.tokens.sign(
@@ -671,7 +978,10 @@ export class AuthService {
 
     const refreshId = crypto.randomUUID();
     const familyId = existingFamilyId ?? crypto.randomUUID();
-    const ttlDays = this.cfg.jwtRefreshTtlDays ?? 7;
+    const ttlDays =
+      sessionType === 'long_lived'
+        ? this.cfg.jwtLongRefreshTtlDays ?? 30
+        : this.cfg.jwtRefreshTtlDays ?? 7;
     const expiresAt = new Date(this.clock.now() + ttlDays * 24 * 3600 * 1000);
 
     await this.refreshTokens.create({
@@ -679,6 +989,7 @@ export class AuthService {
       userId: user.id,
       familyId,
       fingerprint: fgp,
+      sessionType,
       expiresAt,
     });
 
@@ -686,6 +997,8 @@ export class AuthService {
       token,
       refreshToken: refreshId,
       expiresAt: new Date(claims.exp * 1000).toISOString(),
+      refreshExpiresAt: expiresAt.toISOString(),
+      sessionType,
       user: toPublic(user),
     };
   }

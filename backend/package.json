@@ -20,6 +20,7 @@
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/server.ts",
     "dev": "node --watch --experimental-strip-types --disable-warning=ExperimentalWarning src/server.ts",
     "evaluate": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/evaluate.ts",
+    "evaluate:real": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/evaluate-realworld.ts",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",

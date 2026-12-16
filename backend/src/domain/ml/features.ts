@@ -16,6 +16,7 @@
  * ====================================================================================================
  */
 
+import { onSharedPlatform } from '../assess.ts';
 import { levenshtein, secondLevelLabel, skeleton } from '../typosquat.ts';
 import type { Brand } from '../types.ts';
 
@@ -92,7 +93,9 @@ function entropy(s: string): number {
 export function extractFeatures(domain: string, brands: Brand[]): number[] {
   const d = domain.toLowerCase();
   const parts = d.split('.');
-  const sld = secondLevelLabel(d); // Extracts main label (e.g. "sbi-kyc-verification" from "sbi-kyc-verification.top")
+  const isShared = onSharedPlatform(d);
+  // For multi-tenant PaaS phishing (e.g. ew-uniswap.vercel.app), inspect the tenant subdomain label
+  const sld = isShared && parts.length >= 3 ? parts.slice(0, -2).join('-') : secondLevelLabel(d);
   const sk = skeleton(sld);        // Normalized skeleton representation (e.g. stripping double letters)
   const tld = parts[parts.length - 1] ?? '';
 
@@ -106,8 +109,8 @@ export function extractFeatures(domain: string, brands: Brand[]): number[] {
     // Normalized similarity metric: 1.0 = exact match, 0.0 = completely dissimilar
     bestSim = Math.max(bestSim, 1 - dist / Math.max(sk.length, name.length));
 
-    // Close to brand: within 1 or 2 letter edits (e.g. "paytm" -> "payttm" or "paytrn")
-    if (dist <= 2 && sld !== name) close = 1;
+    const maxDist = name.length <= 3 ? 0 : name.length <= 7 ? 1 : 2;
+    if (dist <= maxDist && sld !== name) close = 1;
 
     // Brand embedding: e.g. "hdfc" embedded within "secure-hdfc-login"
     if (name.length >= 4 && sk.includes(name)) contains = 1;
@@ -124,7 +127,7 @@ export function extractFeatures(domain: string, brands: Brand[]): number[] {
     bestSim,                                                            // 8. brand_similarity
     contains,                                                           // 9. contains_brand
     close,                                                              // 10. close_to_brand
-    CHEAP_TLDS.has(tld) ? 1 : 0,                                        // 11. cheap_tld
+    CHEAP_TLDS.has(tld) || isShared ? 1 : 0,                            // 11. cheap_tld (or free PaaS host)
     /[a-z][0-9][a-z]/.test(sld) ? 1 : 0,                                // 12. digit_in_word (leetspeak: l0gin)
     Math.max(0, parts.length - 2),                                      // 13. subdomain_depth
   ];

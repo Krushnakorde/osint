@@ -3,6 +3,9 @@
   "name": "paypal",
   "domains": [
    "paypal.com"
+  ],
+  "packages": [
+   "com.paypal.android.p2pmobile"
   ]
  },
  {
@@ -19,7 +22,27 @@
   "name": "google",
   "domains": [
    "google.com",
-   "google.co.in"
+   "google.co.in",
+   "google.co.uk",
+   "google.com.tr",
+   "google.de",
+   "google.fr",
+   "google.ca",
+   "google.com.au",
+   "google.co.jp",
+   "google.com.br",
+   "google.es",
+   "google.it",
+   "google-analytics.com",
+   "googlesyndication.com",
+   "googleapis.com",
+   "gstatic.com",
+   "youtube.com",
+   "youtu.be"
+  ],
+  "packages": [
+   "com.google.android.gms",
+   "com.google.android.apps.nbu.paisa.user"
   ]
  },
  {
@@ -34,18 +57,28 @@
   "domains": [
    "amazon.com",
    "amazon.in"
+  ],
+  "packages": [
+   "in.amazon.mShop.android.shopping",
+   "com.amazon.mShop.android.shopping"
   ]
  },
  {
   "name": "netflix",
   "domains": [
    "netflix.com"
+  ],
+  "packages": [
+   "com.netflix.mediaclient"
   ]
  },
  {
   "name": "facebook",
   "domains": [
-   "facebook.com"
+   "facebook.com",
+   "facebook.net",
+   "fb.com",
+   "fbcdn.net"
   ]
  },
  {
@@ -57,13 +90,21 @@
  {
   "name": "whatsapp",
   "domains": [
-   "whatsapp.com"
+   "whatsapp.com",
+   "whatsapp.net"
+  ],
+  "packages": [
+   "com.whatsapp",
+   "com.whatsapp.w4b"
   ]
  },
  {
   "name": "telegram",
   "domains": [
    "telegram.org"
+  ],
+  "packages": [
+   "org.telegram.messenger"
   ]
  },
  {
@@ -324,84 +365,131 @@
    "sbi.co.in",
    "onlinesbi.sbi",
    "sbicard.com"
+  ],
+  "packages": [
+   "com.sbi.lotusintouch",
+   "com.sbi.SBIFreedomPlus",
+   "com.sbi.card"
   ]
  },
  {
   "name": "hdfcbank",
   "domains": [
    "hdfcbank.com"
+  ],
+  "packages": [
+   "com.snapwork.hdfc"
   ]
  },
  {
   "name": "icicibank",
   "domains": [
    "icicibank.com"
+  ],
+  "packages": [
+   "com.csam.icici.bank.imobile"
   ]
  },
  {
   "name": "axisbank",
   "domains": [
    "axisbank.com"
+  ],
+  "packages": [
+   "com.axis.mobile"
   ]
  },
  {
   "name": "kotak",
   "domains": [
    "kotak.com"
+  ],
+  "packages": [
+   "com.msf.kbank.mobile",
+   "com.kotak.bank.app"
   ]
  },
  {
   "name": "pnb",
   "domains": [
    "pnbindia.in"
+  ],
+  "packages": [
+   "com.fss.pnbpsp",
+   "com.Version1"
   ]
  },
  {
   "name": "yesbank",
   "domains": [
    "yesbank.in"
+  ],
+  "packages": [
+   "com.enstage.wibmo.hdfc",
+   "in.irisbyyesbank.app"
   ]
  },
  {
   "name": "indusind",
   "domains": [
    "indusind.com"
+  ],
+  "packages": [
+   "com.fss.indus"
   ]
  },
  {
   "name": "bankofbaroda",
   "domains": [
    "bankofbaroda.in"
+  ],
+  "packages": [
+   "com.bankofbaroda.mconnect"
   ]
  },
  {
   "name": "canarabank",
   "domains": [
    "canarabank.com"
+  ],
+  "packages": [
+   "com.canarabank.mobility"
   ]
  },
  {
   "name": "idfcfirstbank",
   "domains": [
    "idfcfirstbank.com"
+  ],
+  "packages": [
+   "com.idfcfirstbank.optimus"
   ]
  },
  {
   "name": "paytm",
   "domains": [
    "paytm.com"
+  ],
+  "packages": [
+   "net.one97.paytm"
   ]
  },
  {
   "name": "phonepe",
   "domains": [
    "phonepe.com"
+  ],
+  "packages": [
+   "com.phonepe.app"
   ]
  },
  {
   "name": "bhimupi",
   "domains": [
    "bhimupi.org.in"
+  ],
+  "packages": [
+   "in.org.npci.upiapp"
   ]
  },
  {

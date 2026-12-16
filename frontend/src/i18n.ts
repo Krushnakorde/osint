@@ -208,10 +208,23 @@ const en = {
   'auth.rememberMeDay': 'Remember me (Auto-login for 24h)',
 
   'nav.investigate': 'Investigate',
+  'nav.smishing': 'Message & Smishing',
+  'nav.apk': 'APK Analyzer',
   'nav.history': 'Search History',
   'nav.analytics': 'Analytics & BI',
   'nav.admin': 'System & AI',
-  'nav.smishing': 'Message & Smishing',
+
+  'apk.title': 'Android APK Safe Static Analyzer',
+  'apk.subtitle': 'Upload a suspicious .apk file directly from your phone or PC to inspect permissions, signing certificate, and hidden scam links—without installing it.',
+  'apk.pick': 'Tap or Drop an .apk File Here (Max 50 MB)',
+  'apk.hint': 'Never installed or executed. Analyzed statically for OTP stealers, spyware & fake bank apps.',
+  'apk.source_label': 'Source Link / Sender (Optional)',
+  'apk.source_placeholder': 'Where did you receive it? e.g. sbi-kyc.top or +919876543210',
+  'apk.button': 'Scan APK Safely',
+  'apk.busy': 'Inspecting APK…',
+  'apk.permissions': 'Dangerous Permissions Detected',
+  'apk.fingerprint': 'App Fingerprint & Certificate',
+  'apk.investigate': 'Open APK in OSINT Graph',
 
   'change.title': 'Attack & Change Vector Analysis',
   'change.transitions': 'Detected Attack Chain Progression',
@@ -239,6 +252,16 @@ const en = {
   'smish.scanned_no': 'New Number (No previous scan found)',
   'smish.investigate_now': 'Run Full Graph Investigation',
   'theme.toggle': 'Toggle Light / Dark mode',
+  'facts.play_title': 'Play Store & App Package Facts',
+  'facts.package': 'Package ID',
+  'facts.developer': 'Developer',
+  'facts.dev_email': 'Developer email',
+  'facts.dev_domain': 'Developer site',
+  'facts.privacy_domain': 'Privacy policy domain',
+  'facts.installs': 'Downloads',
+  'facts.official_pkg': 'Verified official package',
+  'facts.linked_apks': 'Linked APK samples',
+  'auth.revokeTokens': 'Revoke Tokens',
 } as const;
 
 export type Key = keyof typeof en;
@@ -448,10 +471,23 @@ const mr: Record<Key, string> = {
   'auth.rememberMeDay': 'मला आठवणीत ठेवा (२४ तास ऑटो-लॉगिन)',
 
   'nav.investigate': 'तपास डॅशबोर्ड',
+  'nav.smishing': 'संदेश व स्मिशिंग',
+  'nav.apk': 'APK तपासणी',
   'nav.history': 'तपास इतिहास',
   'nav.analytics': 'विश्लेषण आणि बीआय',
   'nav.admin': 'प्रणाली व एआय',
-  'nav.smishing': 'संदेश व स्मिशिंग',
+
+  'apk.title': 'अँड्रॉइड APK सुरक्षित स्थिर विश्लेषक',
+  'apk.subtitle': 'संशयास्पद .apk फाइल इन्स्टॉल न करता तिचे परवाने, स्वाक्षरी प्रमाणपत्र आणि लपलेल्या फसवणूक लिंक्स तपासण्यासाठी येथे अपलोड करा.',
+  'apk.pick': 'येथे .apk फाइल निवडा किंवा ड्रॉप करा (कमाल ५० MB)',
+  'apk.hint': 'फाइल कधीही इन्स्टॉल किंवा रन केली जात नाही. OTP चोरी व बनावट बँक अ‍ॅप्ससाठी सुरक्षित तपासणी.',
+  'apk.source_label': 'स्रोत लिंक किंवा पाठवणारा (ऐच्छिक)',
+  'apk.source_placeholder': 'हे अ‍ॅप कुठून मिळाले? उदा. sbi-kyc.top किंवा +919876543210',
+  'apk.button': 'APK सुरक्षित तपासा',
+  'apk.busy': 'APK तपासत आहे…',
+  'apk.permissions': 'धोकादायक परवाने आढळले',
+  'apk.fingerprint': 'अ‍ॅप फिंगरप्रिंट व प्रमाणपत्र',
+  'apk.investigate': 'OSINT नकाशात उघडा',
 
   'change.title': 'हल्ला आणि बदल वेक्टर विश्लेषण',
   'change.transitions': 'आढळलेली हल्ला साखळी प्रगती',
@@ -479,6 +515,16 @@ const mr: Record<Key, string> = {
   'smish.scanned_no': 'नवीन नंबर (कोणताही मागील स्कॅन आढळला नाही)',
   'smish.investigate_now': 'संपूर्ण आलेख तपासणी सुरू करा',
   'theme.toggle': 'लाइट किंवा डार्क थीम बदला',
+  'facts.play_title': 'प्ले स्टोअर आणि अ‍ॅप पॅकेज माहिती',
+  'facts.package': 'पॅकेज आयडी',
+  'facts.developer': 'डेव्हलपर',
+  'facts.dev_email': 'डेव्हलपर ईमेल',
+  'facts.dev_domain': 'डेव्हलपर संकेतस्थळ',
+  'facts.privacy_domain': 'गोपनीयता धोरण डोमेन',
+  'facts.installs': 'डाउनलोड्स',
+  'facts.official_pkg': 'अधिकृत पॅकेज पडताळणी',
+  'facts.linked_apks': 'जोडलेले APK नमुने',
+  'auth.revokeTokens': 'टोकन रद्द करा',
 };
 
 export const DICT: Record<Lang, Record<Key, string>> = { en, mr };

@@ -252,3 +252,79 @@ test('live token and refresh token: RTR rotation, automatic reuse breach detecti
     (e: unknown) => e instanceof AppError && e.code === 'token_reuse_detected'
   );
 });
+
+test('long-lived 30-day tokens, detailed auth audit logs, hrtime benchmarks, and targeted revocation', async () => {
+  const { s } = await world();
+
+  // First user becomes admin
+  const adminReg = await s.auth.register(
+    creds(40, { rememberMe: false }),
+    { ip: '10.0.0.1', userAgent: 'AdminBrowser/1.0' }
+  );
+  assert.equal(adminReg.sessionType, 'standard');
+  const stdDays = (new Date(adminReg.refreshExpiresAt).getTime() - Date.now()) / (24 * 3600 * 1000);
+  assert.ok(stdDays > 6 && stdDays < 8, `expected ~7d standard refresh TTL, got ${stdDays}`);
+
+  // Second user opts into long-lived 30-day session
+  const userReg = await s.auth.register(
+    creds(41, { rememberMe: true }),
+    { ip: '10.0.0.2', userAgent: 'AnalystBrowser/2.0' }
+  );
+  assert.equal(userReg.sessionType, 'long_lived');
+  const longDays = (new Date(userReg.refreshExpiresAt).getTime() - Date.now()) / (24 * 3600 * 1000);
+  assert.ok(longDays > 29 && longDays < 31, `expected ~30d long-lived refresh TTL, got ${longDays}`);
+
+  // Refreshing preserves long_lived tier
+  const rotated = await s.auth.refresh(userReg.refreshToken, { ip: '10.0.0.2', userAgent: 'AnalystBrowser/2.0' });
+  assert.equal(rotated.sessionType, 'long_lived');
+
+  // Record a failed login and a successful login
+  await assert.rejects(
+    () => s.auth.login({ email: 'user41@example.com', password: 'wrong-password' }, '10.0.0.2', { ip: '10.0.0.2', userAgent: 'AnalystBrowser/2.0' }),
+    (e: unknown) => e instanceof AppError && e.code === 'bad_credentials'
+  );
+  const okLogin = await s.auth.login(
+    { email: 'user41@example.com', password: 'correct horse battery', rememberMe: true },
+    '10.0.0.2',
+    { ip: '10.0.0.2', userAgent: 'AnalystBrowser/2.0' }
+  );
+
+  // Inspect active sessions and explicitly revoke the rotated refresh session
+  const sessionsBefore = await s.auth.listActiveSessions(userReg.user.id);
+  assert.ok(sessionsBefore.length >= 2);
+  const loginCtx = await s.auth.authenticate(okLogin.token);
+  assert.ok(loginCtx);
+  const revokeRes = await s.auth.revokeToken(
+    loginCtx.user,
+    loginCtx.claims,
+    { sessionId: rotated.refreshToken, revokeCurrentJwt: false },
+    { ip: '10.0.0.2', userAgent: 'AnalystBrowser/2.0' }
+  );
+  assert.equal(revokeRes.revokedSession, true);
+  assert.equal(revokeRes.revokedJwt, false);
+  await assert.rejects(
+    () => s.auth.refresh(rotated.refreshToken),
+    (e: unknown) => e instanceof AppError && e.code === 'token_reuse_detected'
+  );
+
+  // Admin kill-switch revokes all sessions for user41
+  const killed = await s.auth.revokeUserSessions(userReg.user.id, adminReg.user.email, { ip: '10.0.0.1' });
+  assert.equal(killed.email, 'user41@example.com');
+  assert.equal(await s.auth.authenticate(okLogin.token), null);
+  assert.equal((await s.auth.listActiveSessions(userReg.user.id)).length, 0);
+
+  // Verify audit logs and benchmarks
+  const audit = await s.auth.getAuthLogsAndBenchmark({ limit: 20 });
+  assert.equal(audit.benchmark.registrations, 2);
+  assert.equal(audit.benchmark.logins, 1);
+  assert.equal(audit.benchmark.failedLogins, 1);
+  assert.equal(audit.benchmark.refreshes, 1);
+  assert.ok(audit.benchmark.revocations >= 2);
+  assert.ok(audit.benchmark.meanLoginLatencyMs >= 0);
+  assert.ok(audit.benchmark.p95LoginLatencyMs >= audit.benchmark.meanLoginLatencyMs || audit.benchmark.p95LoginLatencyMs >= 0);
+  const failedRow = audit.logs.find((l) => l.event === 'login_failed');
+  assert.ok(failedRow);
+  assert.equal(failedRow!.success, false);
+  assert.equal(failedRow!.reason, 'bad_credentials');
+  assert.equal(failedRow!.ip, '10.0.0.2');
+});

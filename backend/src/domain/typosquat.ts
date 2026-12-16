@@ -36,8 +36,8 @@ export function detectBrand(domain: string, brands: Brand[]): BrandHit | null {
   const sk = skeleton(secondLevelLabel(domain));
   let best: BrandHit | null = null;
   for (const { name, domains = [] } of brands) {
-    if (domains.includes(domain)) continue; // the genuine site
-    const maxDist = name.length <= 3 ? 0 : name.length <= 5 ? 1 : 2;
+    if (domains.some((d) => domain === d || domain.endsWith(`.${d}`))) continue; // genuine site or subdomain
+    const maxDist = name.length <= 3 ? 0 : name.length <= 7 ? 1 : 2;
     const d = levenshtein(sk, name);
     if (d <= maxDist) { if (!best || d < best.distance) best = { brand: name, method: 'edit-distance', distance: d }; continue; }
     const tokens = sk.split(/[-_]/);

@@ -34,13 +34,32 @@ export class AuthController {
       return { status: 200, body: await this.auth.refresh(token, clientCtx(c)) };
     });
     router.add('POST', '/api/auth/revoke-all', async (c): Promise<HttpResult> => {
-      await this.auth.revokeAll(user(c).user.id);
+      await this.auth.revokeAll(user(c).user.id, clientCtx(c));
       return { status: 200, body: { success: true, message: 'All active sessions have been terminated worldwide.' } };
     }, requireAuth(this.auth));
+    router.add('POST', '/api/auth/revoke-token', async (c): Promise<HttpResult> => {
+      const b = asObject(c.body);
+      const refreshToken = typeof b.refreshToken === 'string' ? b.refreshToken : undefined;
+      const sessionId = typeof b.sessionId === 'string' ? b.sessionId : undefined;
+      const revokeCurrentJwt = typeof b.revokeCurrentJwt === 'boolean' ? b.revokeCurrentJwt : undefined;
+      return {
+        status: 200,
+        body: await this.auth.revokeToken(
+          user(c).user,
+          user(c).claims,
+          { refreshToken, sessionId, revokeCurrentJwt },
+          clientCtx(c)
+        ),
+      };
+    }, requireAuth(this.auth));
+    router.add('GET', '/api/auth/sessions', async (c): Promise<HttpResult> => ({
+      status: 200,
+      body: { sessions: await this.auth.listActiveSessions(user(c).user.id) },
+    }), requireAuth(this.auth));
     router.add('POST', '/api/auth/logout', async (c): Promise<HttpResult> => {
       const b = asObject(c.body);
       const rf = typeof b.refreshToken === 'string' ? (b.refreshToken as string) : undefined;
-      await this.auth.logout(user(c).claims, rf);
+      await this.auth.logout(user(c).claims, rf, clientCtx(c));
       return { status: 204 };
     }, requireAuth(this.auth));
     router.add('GET', '/api/auth/me', async (c): Promise<HttpResult> => ({ status: 200, body: { user: user(c).user } }), requireAuth(this.auth));
@@ -73,6 +92,20 @@ export class SearchController {
       const target = sender?.trim() || smishing.extracted.phones[0] || smishing.extracted.domains[0] || '';
       const relatedScan = target ? await this.search.checkRelatedScan(target, user(c).user.id) : null;
       return { status: 200, body: { ...smishing, relatedScan } };
+    }, guard);
+    router.add('POST', '/api/apk/analyze', async (c): Promise<HttpResult> => {
+      const b = asObject(c.body);
+      let buf: Buffer;
+      let filename = typeof b.filename === 'string' && b.filename.trim() ? b.filename.trim() : 'upload.apk';
+      const hostedOn = typeof b.hostedOn === 'string' ? b.hostedOn : undefined;
+      if (Buffer.isBuffer(b.rawBuffer)) {
+        buf = b.rawBuffer;
+      } else if (typeof b.base64 === 'string' && b.base64.trim()) {
+        buf = Buffer.from(b.base64.trim(), 'base64');
+      } else {
+        throw new AppError(400, 'missing_apk', 'Upload a binary .apk file (or base64 payload) to inspect.');
+      }
+      return { status: 200, body: await this.search.analyzeApk(user(c).user, buf, filename, hostedOn) };
     }, guard);
   }
 }
@@ -133,5 +166,18 @@ export class AdminController {
     }, guard, requireAdmin);
     router.add('POST', '/api/feeds/refresh', async (): Promise<HttpResult> => ({ status: 200, body: await this.feeds.refresh() }), guard, requireAdmin);
     router.add('POST', '/api/correlate', async (): Promise<HttpResult> => ({ status: 200, body: await this.correlation.run() }), guard, requireAdmin);
+    router.add('GET', '/api/admin/auth-logs', async (c): Promise<HttpResult> => ({
+      status: 200,
+      body: await this.auth.getAuthLogsAndBenchmark({
+        limit: num(c.query.get('limit'), 50),
+        userId: c.query.get('userId') ?? undefined,
+      }),
+    }), guard, requireAdmin);
+    router.add('POST', '/api/admin/users/:id/revoke', async (c): Promise<HttpResult> => {
+      const actor = user(c).user;
+      const clientContext = { ip: c.ip, userAgent: typeof c.headers['user-agent'] === 'string' ? c.headers['user-agent'] : '' };
+      const res = await this.auth.revokeUserSessions(c.params.id as string, actor.email, clientContext);
+      return { status: 200, body: { success: true, email: res.email } };
+    }, guard, requireAdmin);
   }
 }

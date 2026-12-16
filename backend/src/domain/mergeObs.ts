@@ -18,11 +18,14 @@ export function mergeObs(a: Observation, b: Observation): Observation {
     certs: cat(a.certs, b.certs), sans: cat(a.sans, b.sans), nameservers: cat(a.nameservers, b.nameservers),
     trackers: cat(a.trackers, b.trackers), wallets: cat(a.wallets, b.wallets), wallet_links: cat(a.wallet_links, b.wallet_links),
     emails: cat(a.emails, b.emails), phones: cat(a.phones, b.phones),
-    reports: cat(a.reports, b.reports), blocklists: cat(a.blocklists, b.blocklists), apk: a.apk ?? b.apk,
+    reports: cat(a.reports, b.reports), blocklists: cat(a.blocklists, b.blocklists),
+    apk: a.apk && b.apk ? { ...a.apk, ...b.apk } : (a.apk ?? b.apk),
+    playApp: a.playApp && b.playApp ? { ...a.playApp, ...b.playApp } : (a.playApp ?? b.playApp),
   };
 }
 
 export const obsHasData = (o?: Observation): boolean => !!o && !!(
   o.ips?.length || o.certs?.length || o.sans?.length || o.nameservers?.length || o.registrar || o.registered ||
   o.wallet_links?.length || o.blocklists?.length || o.reports?.length || o.apk?.package || o.apk?.signer_sha256 ||
+  o.playApp?.title || o.playApp?.developer || o.playApp?.on_play_store ||
   o.emails?.length || o.phones?.length);

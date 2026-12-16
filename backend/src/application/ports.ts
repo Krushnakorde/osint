@@ -72,22 +72,85 @@ export interface RevokedTokenRepository {
   revoke(jti: string, expiresAt: Date): Promise<void>;
   isRevoked(jti: string): Promise<boolean>;
 }
+export type SessionType = 'standard' | 'long_lived';
 export interface RefreshTokenRecord {
   id: string;
   userId: string;
   familyId: string;
   fingerprint: string;
+  sessionType?: SessionType;
   isUsed: boolean;
   isRevoked: boolean;
   expiresAt: Date;
   createdAt: string;
 }
 export interface RefreshTokenRepository {
-  create(token: { id: string; userId: string; familyId: string; fingerprint: string; expiresAt: Date }): Promise<void>;
+  create(token: { id: string; userId: string; familyId: string; fingerprint: string; sessionType?: SessionType; expiresAt: Date }): Promise<void>;
   findById(id: string): Promise<RefreshTokenRecord | null>;
   markUsed(id: string): Promise<void>;
   revokeFamily(familyId: string): Promise<void>;
+  revokeById(id: string, userId: string): Promise<boolean>;
   revokeAllForUser(userId: string): Promise<void>;
+  listActiveForUser(userId: string, nowMs?: number): Promise<RefreshTokenRecord[]>;
+  countActive(nowMs?: number): Promise<number>;
+}
+
+export type AuthEventType =
+  | 'login'
+  | 'login_failed'
+  | 'register'
+  | 'refresh'
+  | 'logout'
+  | 'revoke_all'
+  | 'revoke_session'
+  | 'revoke_user';
+
+export interface AuthLogRecord {
+  id: string;
+  event: AuthEventType;
+  success: boolean;
+  userId?: string;
+  email: string;
+  role?: Role;
+  ip: string;
+  userAgent: string;
+  fingerprint: string;
+  sessionType?: SessionType;
+  latencyMs: number;
+  reason?: string;
+  createdAt: string;
+}
+export type NewAuthLog = Omit<AuthLogRecord, 'id' | 'createdAt'> & { createdAt?: string };
+export interface AuthBenchmark {
+  totalEvents: number;
+  logins: number;
+  failedLogins: number;
+  registrations: number;
+  refreshes: number;
+  revocations: number;
+  longLivedSessions: number;
+  meanLoginLatencyMs: number;
+  p95LoginLatencyMs: number;
+  meanOverallLatencyMs: number;
+  p95OverallLatencyMs: number;
+  activeSessions: number;
+}
+export interface ActiveSessionInfo {
+  id: string;
+  familyId: string;
+  sessionType: SessionType;
+  fingerprint: string;
+  createdAt: string;
+  expiresAt: string;
+}
+export interface AuthAuditSummary {
+  logs: AuthLogRecord[];
+  benchmark: AuthBenchmark;
+}
+export interface AuthLogRepository {
+  add(log: NewAuthLog): Promise<AuthLogRecord>;
+  listRecent(opts: { limit: number; userId?: string }): Promise<AuthLogRecord[]>;
+  benchmark(since?: Date): Promise<AuthBenchmark>;
 }
 export interface PasswordHasher { hash(password: string): Promise<string>; verify(password: string, hash: string): Promise<boolean> }
 export interface TokenClaims { sub: string; role: Role; jti: string; v?: number; fgp?: string; iat: number; exp: number }
@@ -146,6 +209,18 @@ export interface DomainClassifier {
 }
 export interface LabelledSet { domains: string[]; labels: number[]; source: string; synthetic: boolean }
 export interface TrainingDataProvider { name: string; load(): Promise<LabelledSet> }
+
+/* ---------------------------------------------------------------- email notifications */
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}
+export interface EmailSender {
+  readonly isConfigured: boolean;
+  send(msg: EmailMessage): Promise<void>;
+}
 
 /* ---------------------------------------------------------------- misc */
 export interface Clock { now(): number }

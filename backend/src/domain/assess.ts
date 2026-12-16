@@ -26,7 +26,7 @@
  */
 
 import type { EdgeRecord, NodeRecord } from './graph.ts';
-import type { Assessment, Brand, Level, Reason } from './types.ts';
+import type { Assessment, Brand, FraudWallet, Level, Reason } from './types.ts';
 
 /**
  * THREAT SEVERITY SCORE THRESHOLDS:
@@ -49,7 +49,7 @@ const PHISH_WORDS = /login|signin|verify|secure|support|claim|bonus|airdrop|kyc|
  * entire parent domain (e.g. google.com or vercel.app) to be blacklisted. We cap the score at 45.
  */
 export const SHARED_PLATFORMS = [
-  'docs.google.com', 'forms.gle', 'sites.google.com', 'drive.google.com', 'github.io', 'pages.dev', 'workers.dev', 'netlify.app',
+  'play.google.com', 'docs.google.com', 'forms.gle', 'sites.google.com', 'drive.google.com', 'github.io', 'pages.dev', 'workers.dev', 'netlify.app',
   'vercel.app', 'herokuapp.com', 'weebly.com', 'wixsite.com', 'blogspot.com', 'firebaseapp.com', 'web.app', 'glitch.me', 'ipfs.io',
   'notion.site', 'typedream.app', 'webflow.io', 'carrd.co', 'onrender.com',
 ];
@@ -63,14 +63,21 @@ export const SIGNAL_RELS = ['listed_in', 'impersonates', 'mentioned_in'] as cons
 export const levelFor = (score: number): Level =>
   score >= HIGH ? 'high' : score >= SUSPICIOUS ? 'suspicious' : score >= 1 ? 'signals' : 'none';
 
+/** Helper checking if the domain is hosted on a multi-tenant shared platform */
+export const onSharedPlatform = (domain: string): boolean =>
+  SHARED_PLATFORMS.some((d) => domain === d || domain.endsWith(`.${d}`));
+
 /**
  * Checks whether a given domain is the genuine, official web property of a verified brand.
+ * Shared multi-tenant platforms (e.g. docs.google.com, sites.google.com, play.google.com) are
+ * never blanket-trusted as official brand portals because third parties host content on them.
  * 
  * @param domain Hostname being investigated (e.g., "hdfcbank.com")
  * @param brands List of protected legitimate enterprise brands from `brands.json`
  * @returns The official brand name if genuine, or null if unofficial.
  */
 export function officialBrand(domain: string, brands: Brand[]): string | null {
+  if (onSharedPlatform(domain)) return null;
   for (const b of brands) {
     for (const d of b.domains ?? []) {
       if (domain === d || domain.endsWith(`.${d}`)) return b.name;
@@ -78,10 +85,6 @@ export function officialBrand(domain: string, brands: Brand[]): string | null {
   }
   return null;
 }
-
-/** Helper checking if the domain is hosted on a multi-tenant shared platform */
-const onSharedPlatform = (domain: string): boolean =>
-  SHARED_PLATFORMS.some((d) => domain === d || domain.endsWith(`.${d}`));
 
 /** Strips the node prefix (e.g. "domain:example.com" -> "example.com") */
 const tail = (id: string): string => id.slice(id.indexOf(':') + 1);
@@ -183,27 +186,69 @@ export function scoreDomain({ node, edges, brands, now, ai }: ScoreInput): Asses
 }
 
 /**
+ * Evaluates fraud risk signals for ONE cryptocurrency wallet node from its blocklist/report edges
+ * and known curated fraud/sanctions wallet intelligence.
+ */
+export function scoreWallet(
+  edges: EdgeRecord[],
+  address?: string,
+  fraudWallets: FraudWallet[] = []
+): Assessment {
+  let score = 0;
+  const reasons: Reason[] = [];
+
+  const lists = new Set(edges.filter((e) => e.rel === 'listed_in').map((e) => tail(e.dst)));
+  if (address) {
+    const lower = address.toLowerCase();
+    for (const fw of fraudWallets) {
+      if (fw.address === address || fw.address.toLowerCase() === lower) {
+        lists.add(fw.list.toLowerCase());
+      }
+    }
+  }
+  if (lists.size) {
+    score += 75;
+    reasons.push({ code: 'blocklisted', params: { lists: [...lists].join(', ') } });
+  }
+
+  const nReports = edges.filter((e) => e.rel === 'mentioned_in').length;
+  if (nReports) {
+    score += nReports >= 3 ? 30 : 20;
+    reasons.push({ code: 'reports', params: { n: nReports } });
+  }
+
+  score = Math.min(100, score);
+  return {
+    level: levelFor(score),
+    score,
+    reasons: reasons.length ? reasons : [{ code: 'no_signals' }],
+  };
+}
+
+/**
  * GROUP CONTAGION / PEER PROPAGATION EFFECT:
  * In an organized cyber fraud campaign, members of a connected cluster share infrastructure.
- * If one domain in a cluster is flagged as HIGH RISK (score >= 60), its peers in the same cluster
+ * If one domain or wallet in a cluster is flagged as HIGH RISK (score >= 60), its peers in the same cluster
  * gain +35 risk points and are marked as "Linked to flagged infrastructure".
- * Similarly, wallets and APKs linked to a flagged domain become "suspicious" (score: 40).
- * 
- * @param domains List of assessed domain objects with their initial scores
- * @param otherAssetIds Non-domain asset IDs (crypto wallets, APKs, phone numbers) in the same cluster
- * @returns Map of asset IDs to updated Assessment objects.
+ * Similarly, auxiliary assets (wallets, APKs, phone numbers) linked to a flagged asset become at least "suspicious" (score: 40).
  */
 export function applyGroupEffects(
   domains: Array<{ id: string; assessment: Assessment }>,
-  otherAssetIds: string[]
+  otherAssets: Array<string | { id: string; assessment?: Assessment }>
 ): Map<string, Assessment> {
   const out = new Map<string, Assessment>();
-  // Identify which domains in the cluster are already flagged as high risk
-  const flagged = domains.filter((o) => (o.assessment.score ?? 0) >= HIGH);
+  const normalizedOthers = otherAssets.map((item) =>
+    typeof item === 'string' ? { id: item, assessment: undefined } : item
+  );
+
+  // Identify all high-risk domains AND directly flagged high-risk wallets in the cluster
+  const flaggedAll = [
+    ...domains.filter((o) => (o.assessment.score ?? 0) >= HIGH),
+    ...normalizedOthers.filter((o) => (o.assessment?.score ?? 0) >= HIGH),
+  ];
 
   for (const o of domains) {
-    const n = flagged.filter((f) => f.id !== o.id).length;
-    // If another domain in the same cluster is flagged, propagate +35 risk points
+    const n = flaggedAll.filter((f) => f.id !== o.id).length;
     if (n > 0 && o.assessment.level !== 'official') {
       const score = Math.min(100, (o.assessment.score ?? 0) + 35);
       out.set(o.id, {
@@ -219,14 +264,27 @@ export function applyGroupEffects(
     }
   }
 
-  // Auxiliary assets (wallets, APKs, phone numbers) inherit suspicious level if linked to flagged domains
-  for (const id of otherAssetIds) {
-    out.set(
-      id,
-      flagged.length
-        ? { level: 'suspicious', score: 40, reasons: [{ code: 'linked_flagged', params: { n: flagged.length } }] }
-        : { level: 'none', score: 0, reasons: [{ code: 'no_signals' }] }
-    );
+  for (const o of normalizedOthers) {
+    const own = o.assessment;
+    const peerFlaggedCount = flaggedAll.filter((f) => f.id !== o.id).length;
+    if (own && (own.score ?? 0) > 0) {
+      const boosted = peerFlaggedCount > 0 ? Math.min(100, (own.score ?? 0) + 35) : (own.score ?? 0);
+      out.set(o.id, {
+        level: levelFor(boosted),
+        score: boosted,
+        reasons: [
+          ...own.reasons.filter((r) => r.code !== 'no_signals'),
+          ...(peerFlaggedCount > 0 ? [{ code: 'linked_flagged' as const, params: { n: peerFlaggedCount } }] : []),
+        ],
+      });
+    } else {
+      out.set(
+        o.id,
+        peerFlaggedCount > 0
+          ? { level: 'suspicious', score: 40, reasons: [{ code: 'linked_flagged', params: { n: peerFlaggedCount } }] }
+          : { level: 'none', score: 0, reasons: [{ code: 'no_signals' }] }
+      );
+    }
   }
 
   return out;

@@ -16,6 +16,11 @@ dist/
 # Local databases and caches
 backend/data/*.db
 backend/data/*.db-*
+backend/data/realworld-cache/
+
+# Local backup archives
+osint.zip
+overleaf_ieee_paper.zip
 
 # Logs and OS files
 *.log

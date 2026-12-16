@@ -202,6 +202,7 @@ export const RefreshTokenModel = model(
       userId: { type: String, required: true },
       familyId: { type: String, required: true },
       fingerprint: { type: String, default: '' },
+      sessionType: { type: String, enum: ['standard', 'long_lived'], default: 'standard' },
       isUsed: { type: Boolean, default: false },
       isRevoked: { type: Boolean, default: false },
       expiresAt: { type: Date, required: true },
@@ -275,4 +276,33 @@ export const ModelDocModel = model(
     opts
   ).index({ name: 1, version: -1 }),
   'ai_models'
+);
+
+/**
+ * Auth Audit Log Model: Tracks logins, failed logins, registrations, token refreshes, revocations,
+ * and execution latency benchmarks.
+ */
+export const AuthLogModel = model(
+  'AuthLog',
+  new Schema(
+    {
+      event: { type: String, required: true },
+      success: { type: Boolean, required: true },
+      userId: String,
+      email: { type: String, required: true },
+      role: String,
+      ip: { type: String, default: 'unknown' },
+      userAgent: { type: String, default: '' },
+      fingerprint: { type: String, default: '' },
+      sessionType: String,
+      latencyMs: { type: Number, required: true },
+      reason: String,
+      createdAt: { type: Date, default: Date.now },
+    },
+    opts
+  )
+    .index({ createdAt: -1 })
+    .index({ userId: 1, createdAt: -1 })
+    .index({ event: 1, createdAt: -1 }),
+  'auth_logs'
 );

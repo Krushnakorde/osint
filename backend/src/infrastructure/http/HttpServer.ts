@@ -42,11 +42,31 @@ User-agent: Bytespider
 Disallow: /
 `;
 
+const MAX_APK_BYTES = 50 * 1024 * 1024; // 50 MB cap for passive APK uploads
+
 function readBody(req: http.IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let data = '';
     req.on('data', (c: Buffer) => { data += c; if (data.length > 2_000_000) { reject(new AppError(413, 'too_large', 'Request body too large.')); req.destroy(); } });
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new AppError(400, 'bad_json', 'Body must be valid JSON.')); } });
+  });
+}
+
+function readRawBody(req: http.IncomingMessage, maxBytes = MAX_APK_BYTES): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (c: Buffer) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new AppError(413, 'too_large', `APK file exceeds ${Math.round(maxBytes / 1048576)} MB limit.`));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', (err) => reject(err));
   });
 }
 
@@ -60,7 +80,7 @@ export function createHttpServer(router: Router, opts: HttpOptions): http.Server
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Access-Control-Allow-Origin': opts.corsOrigin,
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-File-Name, X-Hosted-On',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       Vary: 'Origin',
     });
@@ -84,7 +104,19 @@ export function createHttpServer(router: Router, opts: HttpOptions): http.Server
         const m = router.match(req.method ?? 'GET', url.pathname);
         if (m === null) return send(res, 404, { error: 'not_found', message: 'Unknown endpoint.' });
         if (m === 'method') return send(res, 405, { error: 'method_not_allowed', message: 'Method not allowed.' });
-        const body = req.method === 'POST' ? await readBody(req) : {};
+        const ct = String(req.headers['content-type'] ?? '').toLowerCase();
+        let body: unknown = {};
+        if (req.method === 'POST') {
+          if (url.pathname === '/api/apk/analyze' && !ct.includes('application/json')) {
+            body = {
+              rawBuffer: await readRawBody(req),
+              filename: typeof req.headers['x-file-name'] === 'string' ? decodeURIComponent(req.headers['x-file-name']) : 'upload.apk',
+              hostedOn: typeof req.headers['x-hosted-on'] === 'string' ? decodeURIComponent(req.headers['x-hosted-on']) : undefined,
+            };
+          } else {
+            body = await readBody(req);
+          }
+        }
         const out = await m.handler({ method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, params: m.params, body, headers: req.headers, ip: req.socket.remoteAddress ?? 'unknown' });
         return send(res, out.status, out.body);
       }

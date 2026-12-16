@@ -189,7 +189,8 @@ export default function LoginPage({ onLogin }: Props) {
           email.trim(),
           password,
           captchaToken,
-          captchaAnswer.trim()
+          captchaAnswer.trim(),
+          rememberMe
         );
 
         if (res.status === 200 && res.body?.token && res.body?.user) {
@@ -271,6 +272,7 @@ export default function LoginPage({ onLogin }: Props) {
           residentialAddress: residentialAddress.trim(),
           phone: phone.trim(),
           businessNature,
+          rememberMe,
           captchaToken,
           captchaAnswer: captchaAnswer.trim(),
         });
@@ -278,8 +280,10 @@ export default function LoginPage({ onLogin }: Props) {
         if (res.status === 201 && res.body?.token && res.body?.user) {
           // Store both Live Access Token and Refresh Token for security
           setAuthToken(res.body.token, res.body.refreshToken ?? null);
-          localStorage.setItem('osint_remember_me', 'true');
-          localStorage.setItem('osint_login_time', String(Date.now()));
+          if (rememberMe) {
+            localStorage.setItem('osint_remember_me', 'true');
+            localStorage.setItem('osint_login_time', String(Date.now()));
+          }
           onLogin(res.body.user);
         } else {
           const msg =

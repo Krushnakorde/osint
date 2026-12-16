@@ -31,6 +31,7 @@
  */
 
 import crypto from 'node:crypto';
+import { onSharedPlatform } from './assess.ts';
 import { isAsset } from './normalize.ts';
 import type { CorrelationOutput, LinkRecord, Snapshot } from './graph.ts';
 import type { AssetType, Contribution, NodeType, Vector } from './types.ts';
@@ -168,9 +169,13 @@ export function correlate(snapshot: Snapshot, opts: CorrelateOptions = {}): Corr
   // --------------------------------------------------------------------------------------------------
   // STEP 2: RECORD DIRECT ASSET-TO-ASSET EVIDENCE
   // --------------------------------------------------------------------------------------------------
-  // When two assets have a direct edge (e.g. an APK package downloading a domain, or a wallet tied to an APK)
+  // When two assets have a direct operator link (e.g. an APK embedding a wallet, or a domain soliciting a wallet).
+  // Exclude 'hosted_on' (email provider domains never imply shared ownership) and shared hosting platforms.
   for (const e of edges) {
+    if (e.rel === 'hosted_on') continue;
     if (isAsset(type.get(e.src)) && isAsset(type.get(e.dst))) {
+      const dstVal = e.dst.slice(e.dst.indexOf(':') + 1);
+      if (type.get(e.dst) === 'domain' && onSharedPlatform(dstVal)) continue;
       add(e.src, e.dst, `direct:${e.rel}`, DIRECT_WEIGHT * e.weight);
     }
   }

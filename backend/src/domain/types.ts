@@ -9,6 +9,17 @@ export interface IpInput { ip: string; asn?: string | number | null; weight?: nu
 export interface ApkInput {
   sha256: string; package?: string; signer_sha256?: string;
   hosted_on?: string[]; wallets?: string[]; trackers?: string[];
+  risk_score?: number; is_debug?: boolean;
+}
+export interface PlayAppInput {
+  package: string;
+  title?: string;
+  developer?: string;
+  email?: string;
+  website?: string;
+  privacy_domain?: string;
+  installs?: string;
+  on_play_store?: boolean;
 }
 export interface WalletLinkObj { a: string; b: string; rel?: string; weight?: number }
 
@@ -24,11 +35,13 @@ export interface Observation {
   reports?: string[];           // threat-report ids that mention the domain (e.g. "otx:abc123")
   blocklists?: string[];        // public blocklists/feeds that list the domain (e.g. "openphish")
   apk?: ApkInput;
+  playApp?: PlayAppInput;
 }
 
 export interface NodeRow { id: string; type: NodeType; value: string }
 export interface IngestStats { nodes: number; edges: number }
-export interface Brand { name: string; domains?: string[] }
+export interface Brand { name: string; domains?: string[]; packages?: string[]; signers?: string[] }
+export interface FraudWallet { address: string; chain?: string; list: string; note?: string }
 
 export interface Contribution { via: string; type: string; c: number }
 export interface ClusterInfo {
@@ -63,6 +76,21 @@ export interface EmailFacts {
 export interface PhoneFacts {
   phone: string; countryCode?: string; countryName?: string;
   isVoip?: boolean; isOfficialHeader?: boolean; headerSender?: string;
+}
+
+export interface PlayAppFacts {
+  packageName: string;
+  title?: string;
+  developer?: string;
+  developerEmail?: string;
+  developerDomain?: string;
+  privacyDomain?: string;
+  installs?: string;
+  onPlayStore?: boolean;
+  officialBrand?: string;
+  impersonatesBrand?: string;
+  linkedApks: number;
+  linkedFlagged: number;
 }
 
 export interface ChangeVector {
@@ -106,6 +134,38 @@ export interface SmishingAnalysis {
   relatedScan?: RelatedScanInfo | null;
 }
 
+export interface ApkPermissionFlag {
+  permission: string;
+  severity: 'critical' | 'high' | 'medium';
+  impact: string;
+}
+
+export interface ApkAnalysis {
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  sha1: string;
+  md5: string;
+  packageName?: string;
+  signerSha256?: string;
+  signerSubject?: string;
+  isDebugSigned: boolean;
+  signatureScheme: 'v2/v3' | 'v1-jar' | 'none';
+  entryCount: number;
+  dexCount: number;
+  hasNativeLibs: boolean;
+  permissions: string[];
+  dangerousPermissions: ApkPermissionFlag[];
+  extractedDomains: string[];
+  extractedWallets: string[];
+  extractedPhones: string[];
+  riskScore: number;
+  level: Level;
+  reasons: string[];
+  relatedScan?: RelatedScanInfo | null;
+  signerRelatedAssets?: number;
+}
+
 export interface SourceReport { source: string; ok: boolean; found: boolean; ms: number; note?: string }
 export interface LiveSummary { kind: string; stored: boolean; sources: SourceReport[] }
 export interface Flag { asset: string; type: 'blocklist' | 'report'; value: string }
@@ -120,6 +180,7 @@ export interface Investigation {
   changeVector?: ChangeVector;
   emailFacts?: EmailFacts | null;
   phoneFacts?: PhoneFacts | null;
+  playAppFacts?: PlayAppFacts | null;
   smishing?: SmishingAnalysis | null;
 }
 export type InvestigationResult = Investigation | NotFound;

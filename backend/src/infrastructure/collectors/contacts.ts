@@ -1,4 +1,4 @@
-import { verifyEmail } from '../../domain/emailVerify.ts';
+import { isPublicEmailProvider, verifyEmail } from '../../domain/emailVerify.ts';
 import { verifyPhone } from '../../domain/phoneVerify.ts';
 import type { Collector } from './types.ts';
 
@@ -10,7 +10,7 @@ export const emailCollector: Collector = {
     return {
       obs: {
         emails: [value],
-        domain: facts.domain,
+        domain: facts.domain && !isPublicEmailProvider(facts.domain) ? facts.domain : undefined,
       },
       exists: true,
       note: facts.isDisposable

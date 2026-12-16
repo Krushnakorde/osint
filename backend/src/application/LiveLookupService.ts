@@ -28,6 +28,7 @@ function baseObservation(kind: IndicatorKind, value: string): Observation {
     case 'btc': case 'eth': return { wallets: [value] };
     case 'email': return { emails: [value] };
     case 'phone': return { phones: [value] };
+    case 'package': return { playApp: { package: value } };
     default: return {};
   }
 }
@@ -38,6 +39,7 @@ function primaryNodeId(kind: IndicatorKind, value: string): string | null {
     case 'btc': case 'eth': return nodeId('wallet', value);
     case 'email': return nodeId('email', value);
     case 'phone': return nodeId('phone', value);
+    case 'package': return nodeId('package', value);
     default: return null;
   }
 }
@@ -99,7 +101,7 @@ export class LiveLookupService {
     for (const { out } of results) { if (!out) continue; if (out.obs) merged = mergeObs(merged, out.obs); if (out.extra) extras.push(...out.extra); }
     const stamp = this.clock.now();
     const list: Observation[] = [];
-    if (merged.domain || merged.ips?.length || merged.wallets?.length || merged.apk || merged.emails?.length || merged.phones?.length) list.push({ ...merged, id: `live-${kind}-${value}-${stamp}`, source: 'live' });
+    if (merged.domain || merged.ips?.length || merged.wallets?.length || merged.apk || merged.playApp?.package || merged.emails?.length || merged.phones?.length) list.push({ ...merged, id: `live-${kind}-${value}-${stamp}`, source: 'live' });
     extras.forEach((x, i) => list.push({ ...x, id: x.id ?? `live-${kind}-${value}-${stamp}-x${i}` }));
     await this.ingest.ingestMany(list);
     const pid = primaryNodeId(kind, value);

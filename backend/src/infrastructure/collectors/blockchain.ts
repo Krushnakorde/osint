@@ -27,7 +27,14 @@ export const btc: Collector = {
   },
 };
 
-interface BsAddr { hash?: string; is_contract?: boolean }
+interface BsAddr {
+  hash?: string;
+  name?: string;
+  is_contract?: boolean;
+  is_scam?: boolean;
+  reputation?: string;
+  public_tags?: Array<{ label?: string; display_name?: string }>;
+}
 interface BsTx { from?: { hash?: string; is_contract?: boolean }; to?: { hash?: string } }
 
 /** Ethereum via Blockscout's public API: wallets that funded this one are weak evidence (weight 0.5). */
@@ -42,6 +49,13 @@ export const eth: Collector = {
       if (t.to?.hash?.toLowerCase() === value && t.from?.hash && !t.from.is_contract) funders.add(t.from.hash.toLowerCase());
     }
     const links: WalletLinkObj[] = [...funders].slice(0, 10).map((b) => ({ a: value, b, rel: 'funded_by', weight: 0.5 }));
-    return { obs: { wallets: [value], wallet_links: links }, exists: true, note: a.is_contract ? 'address is a contract' : undefined };
+    const tagsText = `${a.name ?? ''} ${(a.public_tags ?? []).map((t) => `${t.label ?? ''} ${t.display_name ?? ''}`).join(' ')}`;
+    const isTaggedScam = a.is_scam === true || /\b(scam|phish|exploit|hack|heist|fraud|sanction)\b/i.test(tagsText);
+    const blocklists = isTaggedScam ? ['blockscout-scam'] : undefined;
+    return {
+      obs: { wallets: [value], wallet_links: links, ...(blocklists ? { blocklists } : {}) },
+      exists: true,
+      note: isTaggedScam ? `flagged by Blockscout (${a.name || 'scam/exploit'})` : a.is_contract ? 'address is a contract' : undefined,
+    };
   },
 };

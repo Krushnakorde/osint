@@ -2,11 +2,13 @@
 export type {
   NodeType, Vector, NodeRow, ClusterInfo, LinkEvidence, GraphNode, GraphLink, Investigation, NotFound,
   SourceReport, LiveSummary, Flag, Level, Reason, Assessment, AssetView, RecentItem, Facts, MessageCode,
-  Role, PublicUser, ChangeVector, SmishingAnalysis, EmailFacts, PhoneFacts, RelatedScanInfo,
+  Role, PublicUser, ChangeVector, SmishingAnalysis, EmailFacts, PhoneFacts, PlayAppFacts, RelatedScanInfo,
+  ApkAnalysis, ApkPermissionFlag,
 } from '../../backend/src/domain/types.ts';
 
 export type {
   SearchEvent, Totals, TopQuery, DayCount, Slice, TopUser, ModelDoc,
+  SessionType, AuthEventType, AuthLogRecord, AuthBenchmark, ActiveSessionInfo, AuthAuditSummary,
 } from '../../backend/src/application/ports.ts';
 
 import type { Metrics, LogisticModel } from '../../backend/src/domain/ml/logistic.ts';

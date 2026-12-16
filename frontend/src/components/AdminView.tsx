@@ -1,24 +1,39 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../I18n.tsx';
-import { getModelInfo, getStats, refreshFeeds, trainModel, triggerCorrelate } from '../api.ts';
-import type { ModelResponse, Stats } from '../types.ts';
+import {
+  getAdminAuthLogs,
+  getModelInfo,
+  getStats,
+  refreshFeeds,
+  revokeUserSessionsAdmin,
+  trainModel,
+  triggerCorrelate,
+} from '../api.ts';
+import type { AuthAuditSummary, ModelResponse, Stats } from '../types.ts';
 
 export default function AdminView() {
   const { t } = useI18n();
   const [stats, setStats] = useState<Stats | null>(null);
   const [modelData, setModelData] = useState<ModelResponse | null>(null);
+  const [authAudit, setAuthAudit] = useState<AuthAuditSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [training, setTraining] = useState(false);
   const [triggeringFeed, setTriggeringFeed] = useState(false);
   const [triggeringCorrelate, setTriggeringCorrelate] = useState(false);
+  const [revokingUserId, setRevokingUserId] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [s, m] = await Promise.all([getStats(), getModelInfo()]);
+      const [s, m, logs] = await Promise.all([
+        getStats(),
+        getModelInfo(),
+        getAdminAuthLogs(50).catch(() => null),
+      ]);
       setStats(s);
       setModelData(m);
+      if (logs) setAuthAudit(logs);
     } catch {
       // ignore
     } finally {
@@ -76,6 +91,21 @@ export default function AdminView() {
       setActionMsg({ text: (e as Error)?.message || 'Correlation run failed.', error: true });
     } finally {
       setTriggeringCorrelate(false);
+    }
+  };
+
+  const handleRevokeUser = async (userId: string, email: string) => {
+    setRevokingUserId(userId);
+    setActionMsg(null);
+    try {
+      const res = await revokeUserSessionsAdmin(userId);
+      setActionMsg({ text: `Revoked all active access & refresh tokens for ${res.body.email || email}.` });
+      const logs = await getAdminAuthLogs(50).catch(() => null);
+      if (logs) setAuthAudit(logs);
+    } catch (e: unknown) {
+      setActionMsg({ text: (e as Error)?.message || 'Failed to revoke user tokens.', error: true });
+    } finally {
+      setRevokingUserId(null);
     }
   };
 
@@ -331,6 +361,148 @@ export default function AdminView() {
                 <span>{triggeringCorrelate ? 'Running Correlator…' : 'Run Graph Correlation Pipeline'}</span>
               </button>
             </div>
+          </div>
+
+          {/* Auth Benchmarking & Login Audit Logs */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-white">
+                  🔐 Authentication Audit Logs & Latency Benchmarks
+                </h3>
+                <p className="text-xs text-slate-400">
+                  High-resolution <span className="font-mono">hrtime</span> auth latency metrics, 30-day long-lived sessions, and instant token revocation controls.
+                </p>
+              </div>
+              {authAudit && (
+                <span className="rounded border border-emerald-500/30 bg-emerald-950/60 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                  Active Sessions: {authAudit.benchmark.activeSessions} ({authAudit.benchmark.longLivedSessions} long-lived)
+                </span>
+              )}
+            </div>
+
+            {authAudit ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">Mean Login</div>
+                    <div className="mt-1 text-lg font-bold text-cyan-400">
+                      {authAudit.benchmark.meanLoginLatencyMs.toFixed(1)} ms
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">P95 Login</div>
+                    <div className="mt-1 text-lg font-bold text-indigo-400">
+                      {authAudit.benchmark.p95LoginLatencyMs.toFixed(1)} ms
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">Logins / Failed</div>
+                    <div className="mt-1 text-lg font-bold text-white">
+                      <span className="text-emerald-400">{authAudit.benchmark.logins}</span>
+                      {' / '}
+                      <span className="text-rose-400">{authAudit.benchmark.failedLogins}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">Registrations</div>
+                    <div className="mt-1 text-lg font-bold text-cyan-300">{authAudit.benchmark.registrations}</div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">Refreshes</div>
+                    <div className="mt-1 text-lg font-bold text-slate-200">{authAudit.benchmark.refreshes}</div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3">
+                    <div className="text-[11px] font-medium uppercase text-slate-400">Revocations</div>
+                    <div className="mt-1 text-lg font-bold text-amber-400">{authAudit.benchmark.revocations}</div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-800 bg-slate-950/90 text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2">Time</th>
+                        <th className="px-3 py-2">Event</th>
+                        <th className="px-3 py-2">User / Email</th>
+                        <th className="px-3 py-2">Session Tier</th>
+                        <th className="px-3 py-2">Client IP</th>
+                        <th className="px-3 py-2">Latency</th>
+                        <th className="px-3 py-2">Details</th>
+                        <th className="px-3 py-2 text-right">Security</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60 text-slate-200">
+                      {authAudit.logs.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-3 py-4 text-center text-slate-400">
+                            No authentication audit events recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        authAudit.logs.map((log) => (
+                          <tr key={log.id} className="hover:bg-slate-800/30">
+                            <td className="whitespace-nowrap px-3 py-2 text-slate-400">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`inline-block rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                  log.success
+                                    ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-rose-950/70 text-rose-300 border border-rose-500/30'
+                                }`}
+                              >
+                                {log.event}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[11px]">{log.email}</td>
+                            <td className="px-3 py-2">
+                              {log.sessionType ? (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    log.sessionType === 'long_lived'
+                                      ? 'bg-indigo-950/70 text-indigo-300 border border-indigo-500/30'
+                                      : 'bg-slate-800 text-slate-300'
+                                  }`}
+                                >
+                                  {log.sessionType === 'long_lived' ? '30d long-lived' : '7d standard'}
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[11px] text-slate-400">{log.ip}</td>
+                            <td className="whitespace-nowrap px-3 py-2 font-mono text-cyan-300">
+                              {log.latencyMs.toFixed(1)} ms
+                            </td>
+                            <td className="px-3 py-2 text-slate-400">{log.reason || '—'}</td>
+                            <td className="px-3 py-2 text-right">
+                              {log.userId ? (
+                                <button
+                                  type="button"
+                                  disabled={revokingUserId === log.userId}
+                                  onClick={() => void handleRevokeUser(log.userId!, log.email)}
+                                  className="rounded border border-amber-500/40 bg-amber-950/50 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-900/60 disabled:opacity-50"
+                                >
+                                  {revokingUserId === log.userId ? 'Revoking…' : 'Revoke Tokens'}
+                                </button>
+                              ) : (
+                                <span className="text-slate-600">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-center text-xs text-slate-400">
+                Auth audit telemetry unavailable.
+              </div>
+            )}
           </div>
         </div>
       )}

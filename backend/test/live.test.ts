@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_COLLECTORS } from '../src/infrastructure/collectors/index.ts';
 import { parseAnswers, parseCymruOrigin } from '../src/infrastructure/collectors/doh.ts';
 import { parseRdap } from '../src/infrastructure/collectors/rdap.ts';
-import { setListForTests } from '../src/infrastructure/collectors/lists.ts';
+import { setListForTests, setWalletListForTests } from '../src/infrastructure/collectors/lists.ts';
 import { matchCertUpdate } from '../src/infrastructure/background/certstream.ts';
 import { isAllowedUrl, safeFetch } from '../src/infrastructure/net-guard.ts';
 import { brands, world } from './helpers.ts';
@@ -103,4 +103,51 @@ test('certstream: only brand look-alike certificates are kept', () => {
   assert.equal(hits[0]?.domain, 'paypa1-login.top');
   assert.equal(matchCertUpdate(msg(['nice-bakery.com']), brands).length, 0);
   assert.equal(matchCertUpdate('garbage', brands).length, 0);
+});
+
+test('known ransomware/OFAC/Blockscout-flagged crypto wallets score high and propagate to co-spent peers', async () => {
+  const wannaCry = '13AM4VW2dhxYgXeQepoHkHSQuy6NgaEb94';
+  const peerBtc = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
+  const lazarusEth = '0x098b716b8aaf21512996dc57eb0615e2383e2f96';
+  const customOfacEth = '0x1111111111111111111111111111111111111111';
+
+  setWalletListForTests('ofac-btc', []);
+  setWalletListForTests('ofac-eth', [customOfacEth]);
+
+  const restore = mockInternet([
+    [new RegExp(`mempool\\.space\\/api\\/address\\/${wannaCry}$`), () => json({ chain_stats: { tx_count: 12 }, mempool_stats: { tx_count: 0 } })],
+    [new RegExp(`mempool\\.space\\/api\\/address\\/${wannaCry}\\/txs`), () => json([{ vin: [{ prevout: { scriptpubkey_address: wannaCry } }, { prevout: { scriptpubkey_address: peerBtc } }] }])],
+    [new RegExp(`eth\\.blockscout\\.com\\/api\\/v2\\/addresses\\/${lazarusEth}$`), () => json({ hash: lazarusEth, name: 'Ronin Bridge Exploiter', is_scam: true, public_tags: [{ label: 'exploit', display_name: 'Exploit' }] })],
+    [new RegExp(`eth\\.blockscout\\.com\\/api\\/v2\\/addresses\\/${lazarusEth}\\/transactions`), () => json({ items: [] })],
+    [new RegExp(`eth\\.blockscout\\.com\\/api\\/v2\\/addresses\\/${customOfacEth}`), () => new Response('{}', { status: 404 })],
+  ]);
+
+  try {
+    const { s } = await world([], { cfg: live, collectors: DEFAULT_COLLECTORS });
+
+    const r1 = await s.live.lookup(wannaCry);
+    assert.equal(r1.stored, true);
+    await s.correlation.run();
+    const inv1 = await s.investigation.investigate(wannaCry);
+    assert.ok(inv1.found);
+    assert.equal(inv1.assessment.level, 'high');
+    assert.ok(inv1.assessment.reasons.some((r) => r.code === 'blocklisted'));
+    assert.equal(inv1.assets.find((a) => a.value === peerBtc)?.assessment.level, 'suspicious');
+
+    const r2 = await s.live.lookup(lazarusEth);
+    assert.equal(r2.stored, true);
+    await s.correlation.run();
+    const inv2 = await s.investigation.investigate(lazarusEth);
+    assert.ok(inv2.found);
+    assert.equal(inv2.assessment.level, 'high');
+    assert.ok(inv2.flags.some((f) => f.value === 'blockscout-scam'));
+
+    const r3 = await s.live.lookup(customOfacEth);
+    assert.equal(r3.stored, true);
+    await s.correlation.run();
+    const inv3 = await s.investigation.investigate(customOfacEth);
+    assert.ok(inv3.found && inv3.assessment.level === 'high');
+  } finally {
+    restore();
+  }
 });

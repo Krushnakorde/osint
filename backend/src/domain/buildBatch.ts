@@ -1,3 +1,4 @@
+import { isPublicEmailProvider } from './emailVerify.ts';
 import { nodeId, normalize } from './normalize.ts';
 import { detectBrand } from './typosquat.ts';
 import type { EdgeDoc, GraphBatch, NodeDoc } from './graph.ts';
@@ -29,11 +30,19 @@ export function buildBatch(obs: Observation, brands: Brand[], nowIso: string, fa
     const o = Array.isArray(wl) ? { a: wl[0], b: wl[1] } : wl;
     link(node('wallet', o.a), node('wallet', o.b), o.rel ?? 'co_spent', o.weight ?? 1, 'wallet relationship');
   }
+  if (!obs.domain && walletIds.length) {
+    for (const w of walletIds) {
+      for (const r of obs.reports ?? []) link(w, node('report', r), 'mentioned_in');
+      for (const b of obs.blocklists ?? []) link(w, node('blocklist', b), 'listed_in');
+    }
+  }
 
   const emailIds = (obs.emails ?? []).map((e) => {
     const eid = node('email', e);
-    const domainPart = String(e).split('@')[1];
-    if (domainPart) link(eid, node('domain', domainPart), 'hosted_on');
+    const domainPart = String(e).split('@')[1]?.trim().toLowerCase();
+    if (domainPart && !isPublicEmailProvider(domainPart)) {
+      link(eid, node('domain', domainPart), 'hosted_on');
+    }
     return eid;
   });
   const phoneIds = (obs.phones ?? []).map((p) => node('phone', p));
@@ -71,6 +80,50 @@ export function buildBatch(obs: Observation, brands: Brand[], nowIso: string, fa
     for (const w of obs.apk.wallets ?? []) link(a, node('wallet', w), 'embeds_wallet');
     for (const em of emailIds) link(a, em, 'contacts_via');
     for (const ph of phoneIds) link(a, ph, 'contacts_via');
+    if (obs.apk.risk_score !== undefined || obs.apk.is_debug !== undefined) {
+      meta.push({
+        id: a,
+        set: {
+          ...(obs.apk.risk_score !== undefined ? { riskScore: obs.apk.risk_score } : {}),
+          ...(obs.apk.is_debug !== undefined ? { isDebugSigned: obs.apk.is_debug } : {}),
+        },
+      });
+    }
+  }
+
+  if (obs.playApp?.package) {
+    const p = node('package', obs.playApp.package);
+    const pkgLower = normalize('package', obs.playApp.package);
+    const pkgMeta: Record<string, unknown> = {};
+    if (obs.playApp.title) pkgMeta.title = obs.playApp.title;
+    if (obs.playApp.developer) pkgMeta.developer = obs.playApp.developer;
+    if (obs.playApp.email) {
+      pkgMeta.developerEmail = obs.playApp.email.trim().toLowerCase();
+      link(p, node('email', obs.playApp.email), 'contacts_via');
+    }
+    if (obs.playApp.website) {
+      pkgMeta.developerDomain = obs.playApp.website;
+      link(p, node('domain', obs.playApp.website), 'hosted_on');
+    }
+    if (obs.playApp.privacy_domain) {
+      pkgMeta.privacyDomain = obs.playApp.privacy_domain;
+      link(p, node('domain', obs.playApp.privacy_domain), 'hosted_on');
+    }
+    if (obs.playApp.installs) pkgMeta.installs = obs.playApp.installs;
+    if (obs.playApp.on_play_store !== undefined) pkgMeta.onPlayStore = obs.playApp.on_play_store;
+    if (Object.keys(pkgMeta).length) meta.push({ id: p, set: pkgMeta });
+
+    const isOfficialPkg = brands.some((b) =>
+      (b.packages ?? []).some((bp) => bp.toLowerCase() === pkgLower)
+    );
+    if (!isOfficialPkg) {
+      const hay = `${pkgLower} ${(obs.playApp.title ?? '').toLowerCase()} ${(obs.playApp.developer ?? '').toLowerCase()}`;
+      const segs = new Set(hay.split(/[^a-z0-9]+/).filter(Boolean));
+      const impersonated = brands.find(
+        (b) => b.name.length >= 3 && (segs.has(b.name.toLowerCase()) || (b.name.length >= 5 && hay.includes(b.name.toLowerCase())))
+      );
+      if (impersonated) link(p, node('brand', impersonated.name), 'impersonates', 1, 'playstore-metadata');
+    }
   }
   return {
     nodes: [...nodes.values()], edges: [...edges.values()], meta,

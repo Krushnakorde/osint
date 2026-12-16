@@ -7,6 +7,8 @@ import { analyzeMessage } from '../src/domain/smishing.ts';
 import { buildChangeVector } from '../src/domain/changeVector.ts';
 import type { NodeRecord } from '../src/domain/graph.ts';
 import type { Brand, ClusterInfo, NodeRow } from '../src/domain/types.ts';
+import { DEFAULT_COLLECTORS } from '../src/infrastructure/collectors/index.ts';
+import { world } from './helpers.ts';
 
 const brands: Brand[] = [
   { name: 'paypal', domains: ['paypal.com'] },
@@ -97,4 +99,52 @@ test('buildChangeVector tracks active vectors, transitions, and infrastructure c
   assert.equal(cv.churn.certChanges, 2);
   assert.ok(cv.vectorTransitions.some((t) => t.includes('Web (Delivery Domain) ➔ Mobile')));
   assert.ok(cv.vectorTransitions.some((t) => t.includes('Mobile (Malware) ➔ Crypto')));
+});
+
+test('random emails on shared providers do not falsely link to each other or earlier searches', async () => {
+  const { s, a } = await world(
+    [
+      { domain: 'scam-one.top', emails: ['scammer@gmail.com'] },
+      { domain: 'scam-two.top', emails: ['scammer@gmail.com'] },
+      { emails: ['alice@custom.example'] },
+      { emails: ['bob@custom.example'] },
+    ],
+    { cfg: { mode: 'live' }, collectors: DEFAULT_COLLECTORS }
+  );
+
+  for (const addr of ['rand1@gmail.com', 'rand2@gmail.com', 'rand3@gmail.com']) {
+    await s.live.lookup(addr);
+  }
+  await s.correlation.run();
+
+  const c = await a.graph.clusterIdsOf([
+    'domain:scam-one.top',
+    'domain:scam-two.top',
+    'email:scammer@gmail.com',
+    'email:rand1@gmail.com',
+    'email:rand2@gmail.com',
+    'email:rand3@gmail.com',
+    'email:alice@custom.example',
+    'email:bob@custom.example',
+  ]);
+
+  // Same exact email links scam-one.top & scam-two.top
+  assert.equal(c.get('domain:scam-one.top'), c.get('domain:scam-two.top'));
+  assert.equal(c.get('domain:scam-one.top'), c.get('email:scammer@gmail.com'));
+
+  // Random @gmail.com emails stay isolated from earlier searches and from each other
+  const distinct = new Set([
+    c.get('domain:scam-one.top'),
+    c.get('email:rand1@gmail.com'),
+    c.get('email:rand2@gmail.com'),
+    c.get('email:rand3@gmail.com'),
+    c.get('email:alice@custom.example'),
+    c.get('email:bob@custom.example'),
+  ]);
+  assert.equal(distinct.size, 6);
+
+  const inv = await s.investigation.investigate('rand1@gmail.com');
+  assert.ok(inv.found);
+  assert.equal(inv.graph.nodes.length, 1);
+  assert.equal(inv.assets.length, 1);
 });

@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
 import type {
-  AnalyticsRepository, DayCount, ModelDoc, ModelRepository, NewSearchEvent, NewUser, RefreshTokenRecord,
+  AnalyticsRepository, AuthBenchmark, AuthEventType, AuthLogRecord, AuthLogRepository,
+  DayCount, ModelDoc, ModelRepository, NewAuthLog, NewSearchEvent, NewUser, RefreshTokenRecord,
   RefreshTokenRepository, RevokedTokenRepository, Scope, SearchEvent,
-  SearchEventRepository, Slice, TopQuery, TopUser, Totals, UserRecord, UserRepository,
+  SearchEventRepository, SessionType, Slice, TopQuery, TopUser, Totals, UserRecord, UserRepository,
 } from '../../application/ports.ts';
 import type { Level, Role } from '../../domain/types.ts';
-import { ModelDocModel, RefreshTokenModel, RevokedTokenModel, SearchEventModel, UserModel } from './models.ts';
+import { AuthLogModel, ModelDocModel, RefreshTokenModel, RevokedTokenModel, SearchEventModel, UserModel } from './models.ts';
 
 interface UserLean {
   _id: mongoose.Types.ObjectId;
@@ -69,12 +70,13 @@ export class MongoRevokedTokenRepository implements RevokedTokenRepository {
 }
 
 export class MongoRefreshTokenRepository implements RefreshTokenRepository {
-  async create(token: { id: string; userId: string; familyId: string; fingerprint: string; expiresAt: Date }): Promise<void> {
+  async create(token: { id: string; userId: string; familyId: string; fingerprint: string; sessionType?: SessionType; expiresAt: Date }): Promise<void> {
     await RefreshTokenModel.create({
       _id: token.id,
       userId: token.userId,
       familyId: token.familyId,
       fingerprint: token.fingerprint,
+      sessionType: token.sessionType ?? 'standard',
       expiresAt: token.expiresAt,
     });
   }
@@ -85,6 +87,7 @@ export class MongoRefreshTokenRepository implements RefreshTokenRepository {
       userId: string;
       familyId: string;
       fingerprint: string;
+      sessionType?: SessionType;
       isUsed: boolean;
       isRevoked: boolean;
       expiresAt: Date;
@@ -96,6 +99,7 @@ export class MongoRefreshTokenRepository implements RefreshTokenRepository {
       userId: doc.userId,
       familyId: doc.familyId,
       fingerprint: doc.fingerprint,
+      sessionType: doc.sessionType ?? 'standard',
       isUsed: doc.isUsed,
       isRevoked: doc.isRevoked,
       expiresAt: doc.expiresAt,
@@ -111,8 +115,55 @@ export class MongoRefreshTokenRepository implements RefreshTokenRepository {
     await RefreshTokenModel.updateMany({ familyId }, { $set: { isRevoked: true } });
   }
 
+  async revokeById(id: string, userId: string): Promise<boolean> {
+    const doc = await this.findById(id);
+    if (!doc || doc.userId !== userId) return false;
+    await this.revokeFamily(doc.familyId);
+    return true;
+  }
+
   async revokeAllForUser(userId: string): Promise<void> {
     await RefreshTokenModel.updateMany({ userId }, { $set: { isRevoked: true } });
+  }
+
+  async listActiveForUser(userId: string, nowMs = Date.now()): Promise<RefreshTokenRecord[]> {
+    const docs = (await RefreshTokenModel.find({
+      userId,
+      isUsed: false,
+      isRevoked: false,
+      expiresAt: { $gt: new Date(nowMs) },
+    })
+      .sort({ createdAt: -1 })
+      .lean()) as unknown as Array<{
+      _id: string;
+      userId: string;
+      familyId: string;
+      fingerprint: string;
+      sessionType?: SessionType;
+      isUsed: boolean;
+      isRevoked: boolean;
+      expiresAt: Date;
+      createdAt: Date;
+    }>;
+    return docs.map((doc) => ({
+      id: doc._id,
+      userId: doc.userId,
+      familyId: doc.familyId,
+      fingerprint: doc.fingerprint,
+      sessionType: doc.sessionType ?? 'standard',
+      isUsed: doc.isUsed,
+      isRevoked: doc.isRevoked,
+      expiresAt: doc.expiresAt,
+      createdAt: doc.createdAt.toISOString(),
+    }));
+  }
+
+  async countActive(nowMs = Date.now()): Promise<number> {
+    return RefreshTokenModel.countDocuments({
+      isUsed: false,
+      isRevoked: false,
+      expiresAt: { $gt: new Date(nowMs) },
+    });
   }
 }
 
@@ -186,5 +237,87 @@ export class MongoModelRepository implements ModelRepository {
     if (!d) return null;
     const { _id: _ignored, ...rest } = d;
     return rest as ModelDoc;
+  }
+}
+
+interface AuthLogLean {
+  _id: mongoose.Types.ObjectId;
+  event: AuthEventType;
+  success: boolean;
+  userId?: string;
+  email: string;
+  role?: Role;
+  ip: string;
+  userAgent: string;
+  fingerprint: string;
+  sessionType?: SessionType;
+  latencyMs: number;
+  reason?: string;
+  createdAt: Date;
+}
+
+const toAuthLog = (d: AuthLogLean): AuthLogRecord => ({
+  id: String(d._id),
+  event: d.event,
+  success: d.success,
+  userId: d.userId,
+  email: d.email,
+  role: d.role,
+  ip: d.ip,
+  userAgent: d.userAgent,
+  fingerprint: d.fingerprint,
+  sessionType: d.sessionType,
+  latencyMs: d.latencyMs,
+  reason: d.reason,
+  createdAt: d.createdAt.toISOString(),
+});
+
+const pctNum = (arr: number[], p: number): number => {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] ?? 0;
+};
+const avgNum = (arr: number[]): number => (arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : 0);
+
+export class MongoAuthLogRepository implements AuthLogRepository {
+  private readonly refreshRepo: RefreshTokenRepository;
+  constructor(refreshRepo: RefreshTokenRepository) {
+    this.refreshRepo = refreshRepo;
+  }
+
+  async add(log: NewAuthLog): Promise<AuthLogRecord> {
+    const created = await AuthLogModel.create({
+      ...log,
+      createdAt: log.createdAt ? new Date(log.createdAt) : new Date(),
+    });
+    return toAuthLog(created.toObject() as unknown as AuthLogLean);
+  }
+
+  async listRecent(opts: { limit: number; userId?: string }): Promise<AuthLogRecord[]> {
+    const filter: Record<string, unknown> = opts.userId ? { userId: opts.userId } : {};
+    const rows = (await AuthLogModel.find(filter).sort({ createdAt: -1 }).limit(opts.limit).lean()) as unknown as AuthLogLean[];
+    return rows.map(toAuthLog);
+  }
+
+  async benchmark(since?: Date): Promise<AuthBenchmark> {
+    const filter: Record<string, unknown> = since ? { createdAt: { $gte: since } } : {};
+    const rows = (await AuthLogModel.find(filter).sort({ createdAt: -1 }).limit(5000).lean()) as unknown as AuthLogLean[];
+    const isRevoke = (e: AuthEventType) => e === 'revoke_all' || e === 'revoke_session' || e === 'revoke_user';
+    const loginLat = rows.filter((l) => l.event === 'login').map((l) => l.latencyMs);
+    const allLat = rows.map((l) => l.latencyMs);
+    return {
+      totalEvents: rows.length,
+      logins: rows.filter((l) => l.event === 'login').length,
+      failedLogins: rows.filter((l) => l.event === 'login_failed').length,
+      registrations: rows.filter((l) => l.event === 'register').length,
+      refreshes: rows.filter((l) => l.event === 'refresh').length,
+      revocations: rows.filter((l) => isRevoke(l.event)).length,
+      longLivedSessions: rows.filter((l) => (l.event === 'login' || l.event === 'register') && l.sessionType === 'long_lived').length,
+      meanLoginLatencyMs: +avgNum(loginLat).toFixed(2),
+      p95LoginLatencyMs: +pctNum(loginLat, 95).toFixed(2),
+      meanOverallLatencyMs: +avgNum(allLat).toFixed(2),
+      p95OverallLatencyMs: +pctNum(allLat, 95).toFixed(2),
+      activeSessions: await this.refreshRepo.countActive(),
+    };
   }
 }

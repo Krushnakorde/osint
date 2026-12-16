@@ -1,9 +1,11 @@
 import type { Config } from '../config.ts';
+import { parseApkBuffer } from '../domain/apkParser.ts';
 import { detectIndicator } from '../domain/detect.ts';
 import { analyzeMessage } from '../domain/smishing.ts';
-import type { Investigation, InvestigationResult, LiveSummary, MessageCode, NodeRow, NotFound, PublicUser, RelatedScanInfo } from '../domain/types.ts';
+import type { ApkAnalysis, Brand, Investigation, InvestigationResult, LiveSummary, MessageCode, NodeRow, NotFound, PublicUser, RelatedScanInfo } from '../domain/types.ts';
 import type { SearchEvent } from './ports.ts';
 import type { CorrelationService } from './CorrelationService.ts';
+import type { IngestService } from './IngestService.ts';
 import type { InvestigationService } from './InvestigationService.ts';
 import type { LiveLookupService } from './LiveLookupService.ts';
 import type { SearchHistoryService } from './SearchHistoryService.ts';
@@ -18,8 +20,19 @@ export class SearchService {
   private readonly correlation: CorrelationService;
   private readonly history: SearchHistoryService;
   private readonly cfg: Pick<Config, 'mode'>;
-  constructor(investigation: InvestigationService, live: LiveLookupService, correlation: CorrelationService, history: SearchHistoryService, cfg: Pick<Config, 'mode'>) {
+  private readonly ingest?: IngestService;
+  private readonly brands: Brand[];
+  constructor(
+    investigation: InvestigationService,
+    live: LiveLookupService,
+    correlation: CorrelationService,
+    history: SearchHistoryService,
+    cfg: Pick<Config, 'mode'>,
+    ingest?: IngestService,
+    brands: Brand[] = []
+  ) {
     this.investigation = investigation; this.live = live; this.correlation = correlation; this.history = history; this.cfg = cfg;
+    this.ingest = ingest; this.brands = brands;
   }
 
   async search(user: PublicUser, query: string, opts: SearchOptions = {}): Promise<SearchOutcome> {
@@ -28,7 +41,8 @@ export class SearchService {
 
     if (det.kind === 'message') {
       const smishing = analyzeMessage(query);
-      const primary = smishing.extracted.domains[0] || smishing.extracted.phones[0] || smishing.extracted.emails[0];
+      const playUrl = query.match(/https?:\/\/play\.google\.com\/store\/apps\/details\?[^\s]+/i)?.[0];
+      const primary = playUrl || smishing.extracted.domains[0] || smishing.extracted.phones[0] || smishing.extracted.emails[0];
       let live: LiveSummary | undefined;
       let out: InvestigationResult = { found: false, suggestions: [] };
       if (primary) {
@@ -160,6 +174,72 @@ export class SearchService {
       linkedDomains: linkedDomains.slice(0, 10),
       threatFlags: threatFlags.slice(0, 10),
       summaryNote,
+    };
+  }
+
+  /**
+   * Statically inspects an uploaded `.apk` binary buffer, checks for prior scan / signer history,
+   * ingests its extracted indicators into the OSINT graph, and correlates connected threats.
+   */
+  async analyzeApk(user: PublicUser, buf: Buffer, filename: string, hostedOn?: string): Promise<ApkAnalysis> {
+    const t0 = process.hrtime.bigint();
+    const analysis = parseApkBuffer(buf, filename, this.brands);
+
+    // Check prior history and graph state BEFORE ingesting this upload
+    const relatedScan = await this.checkRelatedScan(analysis.sha256, user.id);
+
+    let signerRelatedAssets = 0;
+    if (analysis.signerSha256) {
+      const signerInv = await this.investigation.investigate(analysis.signerSha256);
+      if (signerInv.found) {
+        signerRelatedAssets = signerInv.assets.length;
+      }
+    }
+
+    // Merge optional user-provided source domain if valid
+    const hosted = [...analysis.extractedDomains];
+    if (hostedOn?.trim()) {
+      const det = detectIndicator(hostedOn.trim());
+      if (det.kind === 'domain' && !hosted.includes(det.value)) hosted.unshift(det.value);
+    }
+
+    // Store APK indicators into graph so investigator can pivot on package/signer/C2 immediately
+    if (this.ingest) {
+      await this.ingest.ingest({
+        source: 'apk-upload',
+        apk: {
+          sha256: analysis.sha256,
+          package: analysis.packageName,
+          signer_sha256: analysis.signerSha256,
+          hosted_on: hosted.slice(0, 10),
+          wallets: analysis.extractedWallets,
+          risk_score: analysis.riskScore,
+          is_debug: analysis.isDebugSigned,
+        },
+        phones: analysis.extractedPhones,
+      });
+      await this.correlation.run();
+    }
+
+    const latencyMs = Number(process.hrtime.bigint() - t0) / 1e6;
+    const histLevel = analysis.level === 'high' || analysis.level === 'suspicious' ? analysis.level : 'none';
+    await this.safeRecord({
+      userId: user.id,
+      query: filename,
+      value: analysis.sha256,
+      kind: 'sha256',
+      live: false,
+      stored: !!this.ingest,
+      found: true,
+      level: histLevel,
+      latencyMs,
+    });
+
+    return {
+      ...analysis,
+      extractedDomains: hosted,
+      relatedScan,
+      signerRelatedAssets,
     };
   }
 }

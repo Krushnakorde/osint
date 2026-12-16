@@ -68,7 +68,41 @@ const HIGH_URGENCY_KEYWORDS = [
 const GREED_LURE_KEYWORDS = [
   'congratulations you won', 'lottery winner', 'prize claimed', 'cashback of',
   'earn 5000 daily', 'part time job', 'telegram task', 'work from home',
-  'crypto bonus', 'free airdrop', 'gift voucher',
+  'crypto bonus', 'free airdrop', 'gift voucher', 'instant loan', 'loan approved',
+  'pre-approved loan', 'free entry', 'guaranteed win', 'cash prize',
+];
+
+const SMISHING_REGEX_PATTERNS: Array<{ label: string; re: RegExp; points: number }> = [
+  {
+    label: 'Prize / lottery / cash claim lure',
+    re: /\b(?:won|winner|winning)\b[\s\S]{0,60}\b(?:prize|cash|reward|award|voucher|bonus|lottery|draw|£\d|\$\d|rs\.?\s*\d)\b|\b(?:claim|collect)\s+(?:your|now|ur)\b[\s\S]{0,40}\b(?:prize|reward|cash|bonus|award|voucher|free|winnings)\b/i,
+    points: 35,
+  },
+  {
+    label: 'Shortcode SMS / premium-rate call-to-action',
+    re: /\b(?:txt|text|reply)\s+[a-z0-9]{2,12}\s+to\s+\d{4,6}\b|\bcall\s+(?:0[89]\d{8,}|07\d{8,}|\d{5,6})\b|\b(?:reply\s+stop|stop\s+to\s+(?:end|cancel|opt\s*out)|t&c'?s\s+apply|150p\/min|150p\/msg|p\/wk)\b/i,
+    points: 30,
+  },
+  {
+    label: 'Urgency / coercion account-action lure',
+    re: /\b(?:urgent!|final\s+notice|last\s+chance|expires?\s+today|within\s+24\s*h(?:ou)?rs?|immediately)\b[\s\S]{0,60}\b(?:account|kyc|pan|aadhaar|aadhar|sim|electricity|bill|claim|call|verify|update|click)\b/i,
+    points: 30,
+  },
+  {
+    label: 'Free promotional / ringtone / mobile offer spam',
+    re: /\bfree\s+(?:entry|ringtone|tones?|poly|msg|msgs|texts?|mins|camera\s+phone|nokia|iphone|upgrade|voucher)\b/i,
+    points: 30,
+  },
+  {
+    label: 'Large cash amount combined with win/offer trigger',
+    re: /(?:£|\$|rs\.?|inr)\s*\d{3,}[\s\S]{0,60}\b(?:win|won|prize|cash|claim|free|bonus|reward|loan|earn|offer|guaranteed)\b|\b(?:win|won|prize|cash|claim|bonus|reward|loan|earn|guaranteed)\b[\s\S]{0,60}(?:£|\$|rs\.?|inr)\s*\d{3,}/i,
+    points: 30,
+  },
+  {
+    label: 'Account / KYC / billing suspension threat',
+    re: /\b(?:account|kyc|pan|aadhaar|sim|electricity|power|bank|card|upi)\b[\s\S]{0,50}\b(?:suspend(?:ed)?|block(?:ed)?|deactivat(?:ed|e)|disconnect(?:ed)?|expir(?:ed|es|ing)|unpaid)\b/i,
+    points: 35,
+  },
 ];
 
 /**
@@ -174,6 +208,14 @@ export function analyzeMessage(text: string, senderHeader?: string): SmishingAna
     if (lower.includes(kw)) {
       threatIndicators.push(`Financial Lure: "${kw}"`);
       score += 25;
+    }
+  }
+
+  // 2b. Detect structural smishing / SMS spam patterns
+  for (const pat of SMISHING_REGEX_PATTERNS) {
+    if (pat.re.test(content)) {
+      threatIndicators.push(pat.label);
+      score += pat.points;
     }
   }
 

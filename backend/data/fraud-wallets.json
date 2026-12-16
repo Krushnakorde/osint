@@ -1,0 +1,26 @@
+[
+  {
+    "address": "13AM4VW2dhxYgXeQepoHkHSQuy6NgaEb94",
+    "chain": "btc",
+    "list": "ransomware-ioc (WannaCry)",
+    "note": "Hardcoded Bitcoin ransom address from the May 2017 WannaCry ransomware outbreak"
+  },
+  {
+    "address": "12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw",
+    "chain": "btc",
+    "list": "ransomware-ioc (WannaCry)",
+    "note": "Hardcoded Bitcoin ransom address from the May 2017 WannaCry ransomware outbreak"
+  },
+  {
+    "address": "115p7UMMngoj1pMvkpHijcRdfJNXj6LrLn",
+    "chain": "btc",
+    "list": "ransomware-ioc (WannaCry)",
+    "note": "Hardcoded Bitcoin ransom address from the May 2017 WannaCry ransomware outbreak"
+  },
+  {
+    "address": "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+    "chain": "eth",
+    "list": "ofac-sanctions (Lazarus / Ronin Bridge)",
+    "note": "OFAC SDN sanctioned Ethereum address linked to the 2022 Ronin Bridge exploit"
+  }
+]

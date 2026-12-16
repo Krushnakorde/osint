@@ -41,12 +41,13 @@ import NodeDetails from './components/NodeDetails.tsx';
 import TechnicalDetails from './components/TechnicalDetails.tsx';
 import ChangeVectorCard from './components/ChangeVectorCard.tsx';
 import SmishingView from './components/SmishingView.tsx';
+import ApkView from './components/ApkView.tsx';
 import LoginPage from './components/LoginPage.tsx';
 import HistoryView from './components/HistoryView.tsx';
 import AnalyticsView from './components/AnalyticsView.tsx';
 import AdminView from './components/AdminView.tsx';
 import { I18nProvider, useI18n } from './I18n.tsx';
-import { search, getRecent, logout, ensureSession, type User } from './api.ts';
+import { search, getRecent, logout, revokeAllSessions, setAuthToken, ensureSession, type User } from './api.ts';
 import type { GraphNode, Investigation, LiveSummary, MessageCode, RecentItem } from './types.ts';
 
 /** Error state structure for user-facing alert banners */
@@ -119,6 +120,19 @@ function Dashboard() {
     setRecent([]);
     setResult(null);
     setActiveTab('investigate');
+  };
+
+  /** Revokes all active access & refresh tokens worldwide for this account */
+  const handleRevokeAll = async () => {
+    try {
+      await revokeAllSessions();
+    } finally {
+      setAuthToken(null, null);
+      setUser(null);
+      setRecent([]);
+      setResult(null);
+      setActiveTab('investigate');
+    }
   };
 
   /**
@@ -208,6 +222,7 @@ function Dashboard() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={() => { void handleLogout(); }}
+        onRevokeAll={() => { void handleRevokeAll(); }}
       />
 
       {/* TAB 1: Main OSINT Investigation View */}
@@ -242,8 +257,12 @@ function Dashboard() {
                 />
                 {/* Temporal change vector tracking infrastructure churn */}
                 <ChangeVectorCard changeVector={result.changeVector} />
-                {/* Raw technical facts (registrations, IPs, certificates) */}
-                <FactsCard facts={result.facts} />
+                {/* Raw technical facts (registrations, IPs, certificates, Play Store metadata) */}
+                <FactsCard
+                  facts={result.facts}
+                  playAppFacts={result.playAppFacts}
+                  onCheck={(v) => { void run(v); }}
+                />
                 {/* Node details drawer when clicking graph vertices */}
                 <NodeDetails
                   node={selected}
@@ -284,6 +303,13 @@ function Dashboard() {
       {activeTab === 'smishing' && (
         <main className="flex-1">
           <SmishingView onInvestigate={(q) => { void run(q); }} />
+        </main>
+      )}
+
+      {/* TAB 3: Android APK Safe Static Analyzer */}
+      {activeTab === 'apk' && (
+        <main className="flex-1">
+          <ApkView onInvestigate={(q) => { void run(q); }} />
         </main>
       )}
 

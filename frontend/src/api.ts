@@ -25,6 +25,8 @@
  */
 
 import type {
+  ActiveSessionInfo,
+  AuthAuditSummary,
   Investigation,
   NotFound,
   RecentItem,
@@ -33,6 +35,8 @@ import type {
   AnalyticsSummary,
   ModelResponse,
   SmishingAnalysis,
+  ApkAnalysis,
+  SessionType,
 } from './types.ts';
 
 /** User profile schema received from the backend auth endpoints */
@@ -52,6 +56,8 @@ export interface AuthResponse {
   token: string;
   refreshToken?: string;
   expiresAt?: string;
+  refreshExpiresAt?: string;
+  sessionType?: SessionType;
   user: User;
 }
 
@@ -218,12 +224,13 @@ export const login = (
   email: string,
   password: string,
   captchaToken?: string,
-  captchaAnswer?: string
+  captchaAnswer?: string,
+  rememberMe = true
 ) =>
   requestJson<AuthResponse>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, captchaToken, captchaAnswer }),
+    body: JSON.stringify({ email, password, captchaToken, captchaAnswer, rememberMe }),
   });
 
 export interface RegisterPayload {
@@ -234,6 +241,7 @@ export interface RegisterPayload {
   residentialAddress?: string;
   phone?: string;
   businessNature?: string;
+  rememberMe?: boolean;
   captchaToken?: string;
   captchaAnswer?: string;
 }
@@ -296,6 +304,38 @@ export const logout = async () => {
  */
 export const revokeAllSessions = async () =>
   requestJson<{ success: boolean; message: string }>('/api/auth/revoke-all', {
+    method: 'POST',
+  });
+
+/** Revokes a specific refresh session or current access JWT explicitly. */
+export const revokeTokenSession = async (opts: {
+  refreshToken?: string;
+  sessionId?: string;
+  revokeCurrentJwt?: boolean;
+}) =>
+  requestJson<{ revokedSession: boolean; revokedJwt: boolean }>('/api/auth/revoke-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+
+/** Lists currently active (non-revoked, non-expired) sessions for the signed-in user. */
+export const getAuthSessions = async () => {
+  const { body } = await requestJson<{ sessions: ActiveSessionInfo[] }>('/api/auth/sessions');
+  return body.sessions;
+};
+
+/** Admin: Fetch recent authentication audit logs and live auth latency benchmarks. */
+export const getAdminAuthLogs = async (limit = 50, userId?: string): Promise<AuthAuditSummary> => {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (userId) qs.set('userId', userId);
+  const { body } = await requestJson<AuthAuditSummary>(`/api/admin/auth-logs?${qs.toString()}`);
+  return body;
+};
+
+/** Admin: Revoke all active access & refresh tokens for a specific user ID. */
+export const revokeUserSessionsAdmin = async (userId: string) =>
+  requestJson<{ success: boolean; email: string }>(`/api/admin/users/${encodeURIComponent(userId)}/revoke`, {
     method: 'POST',
   });
 
@@ -426,5 +466,28 @@ export const analyzeMessageApi = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: text || '', sender: sender || '' }),
   });
+  return body;
+};
+
+/**
+ * Uploads an Android `.apk` file as raw binary bytes for zero-execution passive static analysis
+ * (extracts SHA-256, package name, signing certificate, dangerous permissions, and C2 links).
+ */
+export const analyzeApkApi = async (file: File, hostedOn?: string): Promise<ApkAnalysis> => {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+    'X-File-Name': encodeURIComponent(file.name),
+  };
+  if (hostedOn?.trim()) {
+    headers['X-Hosted-On'] = encodeURIComponent(hostedOn.trim());
+  }
+  const { status, body } = await requestJson<ApkAnalysis & { message?: string }>('/api/apk/analyze', {
+    method: 'POST',
+    headers,
+    body: file,
+  });
+  if (status !== 200) {
+    throw new Error(body?.message || 'Failed to inspect APK file.');
+  }
   return body;
 };

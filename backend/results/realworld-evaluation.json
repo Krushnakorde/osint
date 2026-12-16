@@ -1,0 +1,251 @@
+{
+  "generatedAt": "2026-12-15T15:56:46.869Z",
+  "mongoStored": true,
+  "totalGenuineCasesTested": 17994,
+  "totalObservationsIngested": 9756,
+  "ingestDurationMs": 37173.1,
+  "correlationDurationMs": 2733.7,
+  "results": [
+    {
+      "vector": "web",
+      "subTest": "Full Pipeline (Blocklists + Brand Typosquat + ML)",
+      "positives": 1500,
+      "negatives": 1500,
+      "total": 3000,
+      "tp": 1500,
+      "fp": 18,
+      "tn": 1482,
+      "fn": 0,
+      "accuracyPct": 99.4,
+      "precisionPct": 98.81,
+      "recallPct": 100,
+      "fprPct": 1.2,
+      "f1": 0.994,
+      "meanLatencyMs": 0.0225,
+      "p95LatencyMs": 0.0545,
+      "sources": [
+        "openphish.com/feed.txt",
+        "MetaMask/eth-phishing-detect",
+        "scamsniffer/scam-database",
+        "opendns/public-domain-lists"
+      ],
+      "notes": "Evaluates genuine phishing domains vs. OpenDNS/brand benign domains with blocklist feeds active.",
+      "sampleFalseNegatives": [],
+      "sampleFalsePositives": [
+        "ssl-images-amazon.com",
+        "google.com.vn",
+        "amazon.co.uk",
+        "amazon.de",
+        "amazon.it"
+      ]
+    },
+    {
+      "vector": "web",
+      "subTest": "Zero-Day Lexical Only (Synthetic Demo ML + Typosquat)",
+      "positives": 1500,
+      "negatives": 1500,
+      "total": 3000,
+      "tp": 281,
+      "fp": 19,
+      "tn": 1481,
+      "fn": 1219,
+      "accuracyPct": 58.73,
+      "precisionPct": 93.67,
+      "recallPct": 18.73,
+      "fprPct": 1.2667,
+      "f1": 0.3122,
+      "meanLatencyMs": 0.014,
+      "p95LatencyMs": 0.0288,
+      "sources": [
+        "openphish.com/feed.txt",
+        "MetaMask/eth-phishing-detect",
+        "scamsniffer/scam-database",
+        "opendns/public-domain-lists"
+      ],
+      "notes": "Simulates zero-day phishing using the default synthetic-trained ML model without blocklists.",
+      "sampleFalseNegatives": [
+        "aramex.track-qp.com",
+        "aramex.track-qu.com",
+        "aramex.track-qo.com",
+        "aramex.track-qf.com",
+        "garena-free-fire-k7f-roblox.en.programy.net.pl"
+      ],
+      "sampleFalsePositives": [
+        "ssl-images-amazon.com",
+        "google.com.vn",
+        "amazon.co.uk",
+        "amazon.de",
+        "amazon.it"
+      ]
+    },
+    {
+      "vector": "web",
+      "subTest": "Zero-Day Lexical Only (Held-Out Real-World ML + Typosquat)",
+      "positives": 750,
+      "negatives": 750,
+      "total": 1500,
+      "tp": 594,
+      "fp": 33,
+      "tn": 717,
+      "fn": 156,
+      "accuracyPct": 87.4,
+      "precisionPct": 94.74,
+      "recallPct": 79.2,
+      "fprPct": 4.4,
+      "f1": 0.8627,
+      "meanLatencyMs": 0.2848,
+      "p95LatencyMs": 0.4808,
+      "sources": [
+        "openphish.com/feed.txt",
+        "MetaMask/eth-phishing-detect",
+        "scamsniffer/scam-database",
+        "opendns/public-domain-lists"
+      ],
+      "notes": "Trains L2 logistic regression on 50% of real phishing/OpenDNS domains and evaluates unseen 50% without blocklists.",
+      "sampleFalseNegatives": [
+        "btcetf.space",
+        "btcetftken.info",
+        "btcetftken.pro",
+        "btcetftoken.info",
+        "btcetftoken.pro"
+      ],
+      "sampleFalsePositives": [
+        "amazon.co.jp",
+        "amazon.es",
+        "amazon.com.br",
+        "amazon.cn",
+        "amazon.com.au"
+      ]
+    },
+    {
+      "vector": "crypto",
+      "subTest": "Sanctioned & Scam Wallets vs. Verified Token/Lightlist Contracts",
+      "positives": 1500,
+      "negatives": 2,
+      "total": 1502,
+      "tp": 1500,
+      "fp": 0,
+      "tn": 2,
+      "fn": 0,
+      "accuracyPct": 100,
+      "precisionPct": 100,
+      "recallPct": 100,
+      "fprPct": 0,
+      "f1": 1,
+      "meanLatencyMs": 0.1424,
+      "p95LatencyMs": 0.2209,
+      "sources": [
+        "data/fraud-wallets.json",
+        "0xB10C/ofac-sanctioned-btc",
+        "0xB10C/ofac-sanctioned-eth",
+        "MyEtherWallet/addresses-darklist",
+        "scamsniffer/address.json",
+        "MyEtherWallet/addresses-lightlist"
+      ],
+      "notes": "Checks genuine OFAC/MEW/ScamSniffer addresses against verified non-scam Ethereum addresses.",
+      "sampleFalseNegatives": [],
+      "sampleFalsePositives": []
+    },
+    {
+      "vector": "email",
+      "subTest": "Email Verification (Built-in Disposable/Lookalike Rules on Real Domains)",
+      "positives": 1500,
+      "negatives": 1500,
+      "total": 3000,
+      "tp": 1500,
+      "fp": 43,
+      "tn": 1457,
+      "fn": 0,
+      "accuracyPct": 98.57,
+      "precisionPct": 97.21,
+      "recallPct": 100,
+      "fprPct": 2.8667,
+      "f1": 0.9859,
+      "meanLatencyMs": 0.3372,
+      "p95LatencyMs": 0.566,
+      "sources": [
+        "disposable-email-domains/disposable_email_blocklist.conf",
+        "opendns/public-domain-lists",
+        "data/brands.json"
+      ],
+      "notes": "Tests verifyEmail() directly against real disposable email blocklist domains vs. genuine non-disposable domains.",
+      "sampleFalseNegatives": [],
+      "sampleFalsePositives": [
+        "contact@googleadservices.com",
+        "contact@googleusercontent.com",
+        "contact@googletagservices.com",
+        "contact@amazonaws.com",
+        "contact@googletagmanager.com"
+      ]
+    },
+    {
+      "vector": "telecom",
+      "subTest": "Smishing / SMS Risk Scorer (Real UCI + India SMS Corpora, threshold >= 30)",
+      "positives": 1492,
+      "negatives": 1500,
+      "total": 2992,
+      "tp": 576,
+      "fp": 0,
+      "tn": 1500,
+      "fn": 916,
+      "accuracyPct": 69.39,
+      "precisionPct": 100,
+      "recallPct": 38.61,
+      "fprPct": 0,
+      "f1": 0.5571,
+      "meanLatencyMs": 0.0564,
+      "p95LatencyMs": 0.0626,
+      "sources": [
+        "UCI SMSSpamCollection",
+        "india-spam-sms-classification"
+      ],
+      "notes": "Evaluates analyzeMessage() on real-world ham and spam/smishing SMS texts.",
+      "sampleFalseNegatives": [
+        "uci-smsspam#1:FreeMsg Hey there darling it's been 3 week's now",
+        "uci-smsspam#3:Had your mobile 11 months or more? U R entitled ",
+        "uci-smsspam#4:SIX chances to win CASH! From 100 to 20,000 poun",
+        "uci-smsspam#6:XXXMobileMovieClub: To use your credit, click th",
+        "uci-smsspam#7:England v Macedonia - dont miss the goals/team n"
+      ],
+      "sampleFalsePositives": []
+    },
+    {
+      "vector": "mobile",
+      "subTest": "APK Dangerous-Permission Scorer (Drebin-215 Real Malware vs. Benign)",
+      "positives": 1500,
+      "negatives": 1500,
+      "total": 3000,
+      "tp": 961,
+      "fp": 297,
+      "tn": 1203,
+      "fn": 539,
+      "accuracyPct": 72.13,
+      "precisionPct": 76.39,
+      "recallPct": 64.07,
+      "fprPct": 19.8,
+      "f1": 0.6969,
+      "meanLatencyMs": 0.0021,
+      "p95LatencyMs": 0.005,
+      "sources": [
+        "data/brands.json",
+        "AssoEchap/stalkerware-indicators",
+        "Drebin-215 Android Malware Dataset"
+      ],
+      "notes": "Scores real Android malware vs. benign APKs using apkParser dangerous-permission weights (>= 30).",
+      "sampleFalseNegatives": [
+        "drebin-5",
+        "drebin-7",
+        "drebin-13",
+        "drebin-14",
+        "drebin-15"
+      ],
+      "sampleFalsePositives": [
+        "drebin-5568",
+        "drebin-5570",
+        "drebin-5573",
+        "drebin-5574",
+        "drebin-5597"
+      ]
+    }
+  ]
+}

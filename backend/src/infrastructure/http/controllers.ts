@@ -13,7 +13,7 @@ import { AppError } from '../../domain/errors.ts';
 import { FEATURE_NAMES } from '../../domain/ml/features.ts';
 import { analyzeMessage } from '../../domain/smishing.ts';
 import type { Observation } from '../../domain/types.ts';
-import { requireAdmin, requireAuth } from './middleware.ts';
+import { optionalAuth, requireAdmin, requireAuth } from './middleware.ts';
 import type { Ctx, HttpResult, Router } from './Router.ts';
 
 const user = (ctx: Ctx) => { if (!ctx.auth) throw new AppError(401, 'unauthenticated', 'Please log in.'); return ctx.auth; };
@@ -67,8 +67,8 @@ export class AuthController {
     router.add('POST', '/api/auth/reset-password', async (c): Promise<HttpResult> => ({ status: 200, body: await this.auth.resetPassword(asObject(c.body)) }));
     router.add('POST', '/api/contact', async (c): Promise<HttpResult> => ({
       status: 200,
-      body: await this.auth.sendContactInquiry(user(c).user, asObject(c.body)),
-    }), requireAuth(this.auth));
+      body: await this.auth.sendContactInquiry(c.auth?.user ?? null, asObject(c.body), c.ip),
+    }), optionalAuth(this.auth));
   }
 }
 

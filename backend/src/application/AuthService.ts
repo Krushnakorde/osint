@@ -974,13 +974,45 @@ export class AuthService {
   }
 
   /**
-   * Sends a direct contact or opportunity inquiry from an authenticated user to the
-   * configured owner/developer email (`krushnakorde0310@gmail.com` or `ADMIN_NOTIFY_EMAILS`).
+   * Sends a direct contact or opportunity inquiry from either a signed-in user or an
+   * unauthenticated visitor (before signup) to the owner's email (`krushnakorde0310@gmail.com`).
    */
   async sendContactInquiry(
-    sender: PublicUser,
-    input: { subject?: unknown; message?: unknown; phone?: unknown; organization?: unknown }
+    sender: PublicUser | null,
+    input: {
+      name?: unknown;
+      email?: unknown;
+      subject?: unknown;
+      message?: unknown;
+      phone?: unknown;
+      organization?: unknown;
+    },
+    clientKey = 'unknown'
   ): Promise<{ delivered: boolean; recipient: string }> {
+    const wait = this.limiter.retryAfter(`contact|${clientKey}`, this.clock.now());
+    if (wait > 0) {
+      throw new AppError(429, 'too_many_attempts', `Too many messages sent. Try again in ${wait} seconds.`);
+    }
+
+    const senderName = sender
+      ? sender.name
+      : typeof input.name === 'string'
+      ? input.name.trim().slice(0, 80)
+      : '';
+    const senderEmail = sender
+      ? sender.email
+      : typeof input.email === 'string'
+      ? input.email.trim().toLowerCase()
+      : '';
+    const senderRole = sender ? sender.role : 'visitor';
+
+    if (!senderName) {
+      throw new AppError(400, 'invalid_name', 'Please enter your name.');
+    }
+    if (!EMAIL.test(senderEmail) || senderEmail.length > 254) {
+      throw new AppError(400, 'invalid_email', 'Please enter a valid email address.');
+    }
+
     const subject = typeof input.subject === 'string' ? input.subject.trim().slice(0, 140) : '';
     const message = typeof input.message === 'string' ? input.message.trim().slice(0, 3000) : '';
     const phone = typeof input.phone === 'string' ? input.phone.trim().slice(0, 30) : undefined;
@@ -993,6 +1025,8 @@ export class AuthService {
       throw new AppError(400, 'invalid_message', 'Please enter a message (at least 10 characters).');
     }
 
+    this.limiter.recordFailure(`contact|${clientKey}`, this.clock.now());
+
     const recipient =
       this.cfg.adminNotifyEmails?.[0] ||
       this.cfg.adminEmails?.[0] ||
@@ -1001,7 +1035,7 @@ export class AuthService {
     const delivered = await this.sendEmailSafe(
       buildContactInquiryEmail(
         recipient,
-        { name: sender.name, email: sender.email, role: sender.role },
+        { name: senderName, email: senderEmail, role: senderRole },
         { subject, message, phone, organization }
       )
     );

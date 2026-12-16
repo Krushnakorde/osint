@@ -121,8 +121,16 @@ test('end to end over HTTP: register, search, history, analytics, logout, access
       password: 'another-password',
     });
     assert.equal(secondLogin.status, 200);
-    // Contact / opportunity endpoint requires authentication and validates input
-    assert.equal((await call('POST', '/api/contact', { subject: 'Hi', message: 'short' })).status, 401);
+    // Contact / opportunity endpoint works both before login (for visitors) and when signed in
+    assert.equal((await call('POST', '/api/contact', { subject: 'Hi', message: 'short' })).status, 400);
+    const visitorContact = await call('POST', '/api/contact', {
+      name: 'Hiring Lead',
+      email: 'talent@company.example',
+      subject: 'Opportunity Inquiry',
+      message: 'Saw your OSINT framework and would like to connect for an engineering role.',
+    });
+    assert.equal(visitorContact.status, 200);
+    assert.equal(typeof visitorContact.body.recipient, 'string');
     assert.equal((await call('POST', '/api/contact', { subject: 'x', message: 'too short' }, secondLogin.body.token)).status, 400);
     const contactRes = await call(
       'POST',

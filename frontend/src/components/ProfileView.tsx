@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { sendContactInquiry, type User } from '../api.ts';
 
 interface Props {
-  user: User;
+  user: User | null;
+  onBackToLogin?: () => void;
 }
 
 const OWNER = {
@@ -41,13 +42,18 @@ const QUICK_TOPICS = [
   'Research / Academic Discussion',
 ];
 
-export default function ProfileView({ user }: Props) {
+export default function ProfileView({ user, onBackToLogin }: Props) {
+  const [senderName, setSenderName] = useState(user?.name || '');
+  const [senderEmail, setSenderEmail] = useState(user?.email || '');
   const [organization, setOrganization] = useState('');
-  const [phone, setPhone] = useState(user.phone || '');
+  const [phone, setPhone] = useState(user?.phone || '');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean; mailtoFallback?: string } | null>(null);
+
+  const effectiveName = user ? user.name : senderName.trim();
+  const effectiveEmail = user ? user.email : senderEmail.trim();
 
   const buildMailtoHref = (sub?: string, body?: string) => {
     const q = new URLSearchParams();
@@ -61,6 +67,14 @@ export default function ProfileView({ user }: Props) {
     e.preventDefault();
     setFeedback(null);
 
+    if (!effectiveName) {
+      setFeedback({ text: 'Please enter your name.', error: true });
+      return;
+    }
+    if (!effectiveEmail || !effectiveEmail.includes('@')) {
+      setFeedback({ text: 'Please enter a valid email address.', error: true });
+      return;
+    }
     if (subject.trim().length < 3) {
       setFeedback({ text: 'Please enter a subject (at least 3 characters).', error: true });
       return;
@@ -73,6 +87,8 @@ export default function ProfileView({ user }: Props) {
     setSending(true);
     try {
       const res = await sendContactInquiry({
+        name: user ? undefined : effectiveName,
+        email: user ? undefined : effectiveEmail,
         subject: subject.trim(),
         message: message.trim(),
         phone: phone.trim() || undefined,
@@ -90,7 +106,7 @@ export default function ProfileView({ user }: Props) {
           text: `SMTP delivery is currently unavailable on this instance. Click "Send via Email App" below to email ${OWNER.email} directly.`,
           mailtoFallback: buildMailtoHref(
             subject.trim(),
-            `${message.trim()}\n\n---\nFrom: ${user.name} (${user.email})${organization ? `\nOrganization: ${organization}` : ''}${phone ? `\nPhone: ${phone}` : ''}`
+            `${message.trim()}\n\n---\nFrom: ${effectiveName} (${effectiveEmail})${organization ? `\nOrganization: ${organization}` : ''}${phone ? `\nPhone: ${phone}` : ''}`
           ),
         });
       } else {
@@ -113,6 +129,22 @@ export default function ProfileView({ user }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
+      {onBackToLogin && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+            <span>🛡️</span>
+            <span>OSINT Fraud Investigation Framework — Public Developer Profile</span>
+          </div>
+          <button
+            type="button"
+            onClick={onBackToLogin}
+            className="rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-cyan-500"
+          >
+            &larr; Back to Sign In / Sign Up
+          </button>
+        </div>
+      )}
+
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
@@ -128,7 +160,7 @@ export default function ProfileView({ user }: Props) {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left Column: Developer Information, Direct Email & Phone, Skills */}
         <div className="space-y-5 lg:col-span-5">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
@@ -232,11 +264,11 @@ export default function ProfileView({ user }: Props) {
               ✉️ Send a Direct Opportunity or Contact Message
             </h3>
             <p className="mt-1 text-xs text-slate-400">
-              Messages submitted here go straight to{' '}
+              No account needed — messages submitted here go straight to{' '}
               <a href={`mailto:${OWNER.email}`} className="font-mono text-cyan-400 underline">
                 {OWNER.email}
               </a>
-              . You can also reach out by phone at{' '}
+              . You can also call{' '}
               <a href={`tel:${OWNER.phoneTel}`} className="font-mono text-emerald-400 underline">
                 {OWNER.phoneDisplay}
               </a>
@@ -279,22 +311,28 @@ export default function ProfileView({ user }: Props) {
 
             <form onSubmit={handleSubmit} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">Your Name</label>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Your Name *</label>
                 <input
                   type="text"
-                  disabled
-                  value={user.name}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-300 opacity-80"
+                  required
+                  disabled={Boolean(user)}
+                  value={user ? user.name : senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none disabled:opacity-75"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">Your Registered Email</label>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Your Email *</label>
                 <input
                   type="email"
-                  disabled
-                  value={user.email}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-300 opacity-80"
+                  required
+                  disabled={Boolean(user)}
+                  value={user ? user.email : senderEmail}
+                  onChange={(e) => setSenderEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 transition focus:border-cyan-500 focus:outline-none disabled:opacity-75"
                 />
               </div>
 

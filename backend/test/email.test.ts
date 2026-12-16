@@ -178,4 +178,16 @@ test('AuthService sends admin alert email on every new account creation', async 
   assert.ok(inquiryMail);
   assert.ok(inquiryMail!.text.includes('SecLabs'));
   assert.ok(inquiryMail!.text.includes('+91 9359799245'));
+
+  // Visitor (before signup / unauthenticated) can also submit inquiry
+  const visitorOut = await auth.sendContactInquiry(null, {
+    name: 'Recruiter Priya',
+    email: 'priya@hiring.example',
+    subject: 'Interview Invitation',
+    message: 'Reaching out before registering to invite you for an interview.',
+  }, '203.0.113.88');
+  assert.equal(visitorOut.delivered, true);
+  const visitorMail = sent.find((m) => m.subject.includes('Interview Invitation'));
+  assert.ok(visitorMail);
+  assert.ok(visitorMail!.text.includes('Recruiter Priya (priya@hiring.example, role: visitor)'));
 });

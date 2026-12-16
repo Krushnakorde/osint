@@ -36,6 +36,7 @@ import {
 
 interface Props {
   onLogin: (user: User) => void;
+  onOpenProfile?: () => void;
 }
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
@@ -74,7 +75,7 @@ function isAtLeast14(dobStr: string): boolean {
   return age >= 14;
 }
 
-export default function LoginPage({ onLogin }: Props) {
+export default function LoginPage({ onLogin, onOpenProfile }: Props) {
   const { t, lang, setLang } = useI18n();
 
   // Mode state: 'login' | 'register' | 'forgot' | 'reset'
@@ -388,8 +389,19 @@ export default function LoginPage({ onLogin }: Props) {
         <div className="h-[450px] w-[450px] rounded-full bg-blue-600/10 blur-[110px]" />
       </div>
 
-      {/* Top right theme and language controls */}
-      <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
+      {/* Top right profile link, theme and language controls */}
+      <div className="absolute right-4 top-4 z-10 flex flex-wrap items-center justify-end gap-2">
+        {onOpenProfile && (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 py-1 text-xs font-semibold text-cyan-300 backdrop-blur transition hover:border-cyan-400 hover:text-white"
+          >
+            <span>👨‍💻</span>
+            <span>{t('nav.profile')}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={toggleTheme}
@@ -416,10 +428,10 @@ export default function LoginPage({ onLogin }: Props) {
         </div>
       </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-5xl">
-        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
-          {/* Left Panel: Branding & Security Overview (compact header on mobile, rich sidebar on desktop) */}
-          <div className="text-center lg:col-span-5 lg:text-left">
+      <div className="relative z-10 mx-auto my-auto w-full max-w-5xl">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10">
+          {/* Left Panel: Branding & Security Overview (aligned cleanly at the top on desktop) */}
+          <div className="text-center lg:sticky lg:top-8 lg:col-span-5 lg:pt-1 lg:text-left">
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-500/30 bg-cyan-950/40 text-3xl shadow-lg shadow-cyan-950/50 lg:mx-0">
               🛡️
             </div>

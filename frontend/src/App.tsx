@@ -75,8 +75,12 @@ function Dashboard() {
   const [user, setUser] = useState<User | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
 
-  // Tab navigation state ('investigate' | 'smishing' | 'history' | 'analytics' | 'admin')
+  // Tab navigation state ('investigate' | 'smishing' | 'apk' | 'history' | 'analytics' | 'profile' | 'admin')
   const [activeTab, setActiveTab] = useState<NavTab>('investigate');
+  const [showPublicProfile, setShowPublicProfile] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash === '#profile' || window.location.pathname === '/profile';
+  });
 
   // Investigation results & graph selection state
   const [result, setResult] = useState<Investigation | null>(null);
@@ -182,14 +186,37 @@ function Dashboard() {
   }
 
   // --------------------------------------------------------------------------
-  // RENDER STEP 2: Authentication Gate (unauthenticated users see login screen)
+  // RENDER STEP 2: Public Profile & Authentication Gate
   // --------------------------------------------------------------------------
   if (!user) {
+    if (showPublicProfile) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100">
+          <ProfileView
+            user={null}
+            onBackToLogin={() => {
+              setShowPublicProfile(false);
+              if (typeof window !== 'undefined' && window.location.hash === '#profile') {
+                window.history.replaceState(null, '', window.location.pathname || '/');
+              }
+            }}
+          />
+        </div>
+      );
+    }
+
     return (
       <LoginPage
         onLogin={(u) => {
+          setShowPublicProfile(false);
           setUser(u);
           loadRecent();
+        }}
+        onOpenProfile={() => {
+          setShowPublicProfile(true);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', '#profile');
+          }
         }}
       />
     );

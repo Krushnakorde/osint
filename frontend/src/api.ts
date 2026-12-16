@@ -341,6 +341,8 @@ export const revokeUserSessionsAdmin = async (userId: string) =>
 
 /** Sends a direct contact or opportunity inquiry email to the project owner. */
 export const sendContactInquiry = async (payload: {
+  name?: string;
+  email?: string;
   subject: string;
   message: string;
   phone?: string;

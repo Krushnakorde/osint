@@ -643,6 +643,18 @@ export class AuthService {
       if (rec.fingerprint !== currentFgp) {
         await this.refreshTokens.revokeFamily(rec.familyId);
         await this.users.incrementTokenVersion(rec.userId);
+        const mismatchUser = await this.users.findById(rec.userId);
+        await this.recordLog({
+          event: 'revoke_user',
+          success: false,
+          userId: rec.userId,
+          email: mismatchUser?.email ?? rec.userId,
+          role: mismatchUser?.role,
+          clientContext,
+          sessionType: rec.sessionType,
+          t0,
+          reason: 'session_fingerprint_mismatch',
+        });
         throw new AppError(
           401,
           'session_fingerprint_mismatch',

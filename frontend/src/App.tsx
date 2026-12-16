@@ -47,7 +47,7 @@ import HistoryView from './components/HistoryView.tsx';
 import AnalyticsView from './components/AnalyticsView.tsx';
 import AdminView from './components/AdminView.tsx';
 import { I18nProvider, useI18n } from './I18n.tsx';
-import { search, getRecent, logout, revokeAllSessions, setAuthToken, ensureSession, type User } from './api.ts';
+import { search, getRecent, logout, ensureSession, type User } from './api.ts';
 import type { GraphNode, Investigation, LiveSummary, MessageCode, RecentItem } from './types.ts';
 
 /** Error state structure for user-facing alert banners */
@@ -120,19 +120,6 @@ function Dashboard() {
     setRecent([]);
     setResult(null);
     setActiveTab('investigate');
-  };
-
-  /** Revokes all active access & refresh tokens worldwide for this account */
-  const handleRevokeAll = async () => {
-    try {
-      await revokeAllSessions();
-    } finally {
-      setAuthToken(null, null);
-      setUser(null);
-      setRecent([]);
-      setResult(null);
-      setActiveTab('investigate');
-    }
   };
 
   /**
@@ -222,7 +209,6 @@ function Dashboard() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onLogout={() => { void handleLogout(); }}
-        onRevokeAll={() => { void handleRevokeAll(); }}
       />
 
       {/* TAB 1: Main OSINT Investigation View */}

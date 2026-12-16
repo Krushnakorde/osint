@@ -12,7 +12,6 @@ interface Props {
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
   onLogout: () => void;
-  onRevokeAll?: () => void;
 }
 
 export default function Header({
@@ -23,7 +22,6 @@ export default function Header({
   activeTab,
   onTabChange,
   onLogout,
-  onRevokeAll,
 }: Props) {
   const { t, lang, setLang } = useI18n();
   const [q, setQ] = useState(initial);
@@ -125,18 +123,6 @@ export default function Header({
                 </button>
               ))}
             </div>
-
-            {onRevokeAll && (
-              <button
-                type="button"
-                onClick={onRevokeAll}
-                title={t('auth.revokeTokens')}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 shadow-sm transition hover:border-amber-400 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:border-amber-700 dark:hover:bg-amber-900/60"
-              >
-                <span>🔒</span>
-                <span>{t('auth.revokeTokens')}</span>
-              </button>
-            )}
 
             {/* Logout button (Anchored firmly in Top Right Corner) */}
             <button

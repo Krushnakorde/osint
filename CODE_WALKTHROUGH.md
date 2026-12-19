@@ -202,7 +202,7 @@ Located in [`backend/src/infrastructure/net-guard.ts`](file:///d:/PersonalProjec
 
 To ensure complete operational security during investigations:
 - **Zero Contact with Target:** Outbound HTTP requests to suspect domains are strictly forbidden.
-- **Strict Host Whitelist:** Outbound requests are allowed *only* to verified public intelligence APIs (Google DoH, Cloudflare DoH, RDAP.org, Team Cymru, Blockchair, URLhaus).
+- **Strict Host Whitelist:** Outbound requests are allowed *only* to the 13 verified public intelligence sources (`dns.google`, `cloudflare-dns.com`, `rdap.org` & `rdap.*`, `crt.sh`, `certstream.calidog.io`, `urlscan.io`, `otx.alienvault.com`, `mempool.space`, `eth.blockscout.com`, `openphish.com`, `raw.githubusercontent.com`, `www.virustotal.com`, and `play.google.com`).
 - **Private IP & Loopback Blocking:** Any request resolving to `127.0.0.1`, `10.0.0.0/8`, `192.168.0.0/16`, or link-local cloud metadata endpoints (`169.254.169.254`) is immediately aborted to prevent Server-Side Request Forgery (SSRF).
 - **Redirect Hop Inspection:** If an allowed host redirects to an unapproved destination, NetGuard intercepts and blocks the hop.
 
@@ -231,7 +231,7 @@ When running `npm start` in `backend/`, [`backend/src/server.ts`](file:///d:/Per
   │            ├─► Loads trained model from MongoDB, or trains demo model
   │
   ├─► STEP 6: Bind HTTP API Routes & CORS
-  │            ├─► /api/search, /api/auth/*, /api/message/analyze, /api/model/*
+  │            ├─► /api/search, /api/auth/*, /api/apk/analyze, /api/message/analyze, /api/contact, /api/admin/*
   │
   ├─► STEP 7: Start Background Cron Scheduler
   │            ├─► Periodically syncs URLhaus/OpenPhish threat feeds & runs correlation
@@ -301,20 +301,27 @@ During your practical viva examination or live project evaluation, use these sam
 
 ## 7. Verification & Test Suite
 
-The entire framework has an automated test suite verifying all 49 contracts across backend and frontend:
+The entire framework has an automated test suite verifying all **72 test suites/contracts** (`66` backend + `6` frontend bilingual parity tests) with zero skipped cases, plus strict TypeScript checks and Vite bundling:
 
 ```bash
 # Run complete test suite across backend and frontend
 npm test
+npm run typecheck
+npm run build
+
+# Run 17,994-case genuine public-dataset evaluation (stored in MongoDB)
+npm --prefix backend run evaluate:real
 ```
 
 **Test Coverage Highlights:**
-- `scrypt` password hashing and timing attack resistance.
-- Stateless JWT verification, tampering rejection, and revocation lists.
-- Bipartite correlation, specific penalty dampening, and DSU clustering.
-- Pure-TypeScript Logistic Regression, sigmoid math, and ROC-AUC calculation.
-- SSRF NetGuard firewall IP blocking and redirect inspection.
-- English and Marathi translation parity.
+- `scrypt` password hashing and constant-time anti-enumeration resistance.
+- Stateless JWT verification, `7d / 30d` rotatable refresh tokens, reuse/fingerprint-mismatch auto-revocation, `hrtime` auth audit benchmarking, and Gmail SMTP registration/contact alerts.
+- Zero-execution binary `.apk` static analysis, passive Google Play Store listing checks, and WhatsApp sideload tamper flagging.
+- OFAC/MEW/ScamSniffer crypto screening, `11,752` disposable email rules, and shared webmail hub isolation.
+- Bipartite correlation, logarithmic specificity dampening, hub cap, and DSU clustering.
+- Pure-TypeScript `L2` Logistic Regression, sigmoid math, and ROC-AUC calculation.
+- SSRF `NetGuard` 13-host firewall IP blocking and 4-hop redirect inspection.
+- English and Marathi translation parity (`6/6` frontend checks).
 
 ---
 

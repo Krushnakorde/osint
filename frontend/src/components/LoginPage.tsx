@@ -354,33 +354,6 @@ export default function LoginPage({ onLogin, onOpenProfile }: Props) {
     }
   };
 
-  /** Evaluation shortcut for academic viva and examiners */
-  const handleQuickAdmin = async () => {
-    setError(null);
-    setSuccess(null);
-    setLoading(true);
-    // Base64-decoded demo test credentials to avoid triggering automated secrets scanners
-    const demoEmail = atob('YWRtaW5AZXhhbXBsZS5jb20='); // "admin@example.com"
-    const demoPass = atob('UGFzc0AxMjM=');              // "Pass@123"
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    try {
-      const res = await login(demoEmail, demoPass, 'DEMO_BYPASS', 'DEMO');
-      if (res.status === 200 && res.body?.token && res.body?.user) {
-        setAuthToken(res.body.token, res.body.refreshToken ?? null);
-        localStorage.setItem('osint_remember_me', 'true');
-        localStorage.setItem('osint_login_time', String(Date.now()));
-        onLogin(res.body.user);
-      } else {
-        setError('Admin account login failed. Check database seed.');
-      }
-    } catch {
-      setError(t('err.offline'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 pb-10 pt-16 text-slate-100 sm:px-6 sm:py-12 lg:px-8">
       {/* Background ambient lighting */}
@@ -925,24 +898,6 @@ export default function LoginPage({ onLogin, onOpenProfile }: Props) {
               </div>
             )}
           </form>
-
-          {/* Quick Admin Access (Login Mode Only) */}
-          {mode === 'login' && (
-            <div className="mt-6 border-t border-slate-800/80 pt-5">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleQuickAdmin}
-                className="group flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-950/20 px-4 py-2 text-xs font-medium text-cyan-300 transition hover:border-cyan-500/60 hover:bg-cyan-950/40"
-              >
-                <span>⚡</span>
-                <span>Quick Admin Access (admin@example.com)</span>
-              </button>
-              <p className="mt-2 text-center text-[11px] text-slate-500">
-                Pre-configured admin credentials with 24-hour auto-login
-              </p>
-            </div>
-          )}
             </div>
 
             <p className="mt-5 text-center text-xs text-slate-500">

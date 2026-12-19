@@ -18,9 +18,9 @@ services:
       - PORT=4000
       - STORAGE=mongo
       - MONGO_URL=mongodb://mongo:27017/osint
-      - JWT_SECRET=${JWT_SECRET:-supersecret-osint-jwt-production-token-key-32chars}
+      - JWT_SECRET=${JWT_SECRET:?Set a strong random JWT_SECRET environment variable}
       - JWT_TTL_HOURS=8
-      - ADMIN_EMAILS=admin@example.com
+      - ADMIN_EMAILS=${ADMIN_EMAILS:-}
       - COLLECTOR_MODE=live
     depends_on:
       - mongo

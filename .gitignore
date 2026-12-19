@@ -22,6 +22,16 @@ backend/data/realworld-cache/
 osint.zip
 overleaf_ieee_paper.zip
 
+# Research submissions, theses, papers, posters & media (keep off public repo)
+taylor_francis_submission/
+overleaf/
+IEEE_Research_Paper.docx
+MCA_Research_Project_Report*.docx
+OSINT_Research_Poster_A2.*
+OSINT_Project_Presentation.pdf
+OSINT_Fraud_Framework_Reel.*
+figures/
+
 # Logs and OS files
 *.log
 .DS_Store

@@ -8,14 +8,7 @@ engine, the MongoDB database, the React + Tailwind investigator dashboard, a tes
 harness that produces the three metrics your synopsis promises (correlation accuracy, processing latency,
 false-positive rate). This README walks from first setup to writing up the research.
 
-> **Read this first (honesty note).** The project is written in **TypeScript** and was built in an environment
-> **without internet**. Verified there: the backend passes `tsc` strict type-checking and its 22 tests pass
-> (including live lookups against a *mocked* internet and the fraud-verdict rules); the dashboard's English/Marathi
-> text and plain-language helpers pass their own 6 tests. **Not verified:** the React screens were never rendered
-> or built, `npm install` was never run, and the real public services were never contacted (the mocks follow the
-> services' documentation, so they prove the logic, not that every real service answers exactly like the mock).
-> Do the first-run checklist in section 11; `npm run lookup -- <domain>` shows, source by source, what works from
-> your network. The bundled demo dataset is **synthetic**: its numbers are **not thesis results** (section 10.3).
+> **Verification & Live Status.** The full stack—TypeScript backend (`tsc --noEmit` + **66 passing backend tests**), Vite React 18 frontend (`tsc --noEmit` + **6 passing i18n tests** + production `vite build`), Docker multi-stage build, MongoDB Atlas persistence, Gmail SMTP authentication (`AUTH PLAIN`), **13-host** NetGuard passive collectors (including passive `play.google.com` listings & binary `.apk` static analysis), and a **17,994-case genuine public-dataset evaluation** (`npm run evaluate:real`)—has been executed and verified. Live deployment: https://osint-fraud-framework.onrender.com/
 
 ---
 
@@ -614,15 +607,13 @@ accuracy / latency / false-positive evaluation. Check Google Scholar and IEEE Xp
 
 ## 11. Testing and troubleshooting
 
-`cd backend && npm test` runs 22 tests: Levenshtein, typosquat detector and the ~95-brand list, indicator detection, passive guard
-(including redirects), clustering of strong vs weak evidence, hub handling, cross-vector clustering, the investigate
-function, the fraud-signal verdict (official brands never flagged, shared platforms capped, linked-to-flagged), the evaluation harness, response parsers, and **live lookups against a mocked internet** (unseeded domain is
-fetched, stored and correlated; nothing stored when unknown; Bitcoin co-spending; certstream filtering).
+`cd backend && npm test` runs **66 automated tests** covering: Levenshtein & homoglyph typosquat detection across 95 protected brands, indicator classification, **13-host** `NetGuard` SSRF/redirect filtering, zero-execution binary `.apk` parsing & Play Store tamper detection, OFAC/MEW/ScamSniffer crypto screening, shared email-provider hub isolation & `11,752` disposable domains, bipartite correlation & hub cutoff, explainable fraud-verdict rules, synthetic & real-world evaluation parsers, SMTP email/owner alerts/contact delivery, `7d/30d` RTR token lifecycle + `hrtime` auth latency benchmarking, and full HTTP REST RBAC E2E flows. `cd frontend && npm test` verifies **6 English/Marathi parity tests**, and `npm run build` validates strict TypeScript + Vite bundling.
 
-**First-run checklist on your machine (things I could not run):**
-1. `cd frontend && npm install && npm run typecheck && npm run dev`, then open the dashboard and search the seeded domain. (The dashboard was never type-checked or built where this was written, so fix any compile error `tsc` reports; most likely spots: the `react-force-graph-2d` callback types in `GraphView.tsx`.)
-2. Live sources: `cd backend && npm run lookup -- <a domain you know>` and read the per-source lines (FOUND / empty / FAILED + reason). Fix any FAILED source from its message; check documents in MongoDB Compass.
-3. `npm run extract-apk -- file.apk` with a real APK once Android build-tools are installed.
+**Run evaluations & builds:**
+1. `cd frontend && npm run typecheck && npm test && npm run build`
+2. `cd backend && npm run typecheck && npm test`
+3. Real-world 17,994-case evaluation into MongoDB: `cd backend && npm run evaluate:real` (outputs `results/realworld-evaluation.md` & `.json`).
+4. Live passive source test: `cd backend && npm run lookup -- <domain>`
 
 | Problem | Fix |
 |---|---|
@@ -641,12 +632,10 @@ fetched, stored and correlated; nothing stored when unknown; Bitcoin co-spending
 
 ## 12. Roadmap
 
-* More vectors: Ethereum/Tron wallets, phone numbers, Telegram handles, favicon / page-hash (from passive archives).
-* Better cluster logic: replace connected components with community detection to avoid chaining; learn weights from labelled data (logistic regression) and compare with the heuristic.
-* Temporal analysis: use first-seen dates to track campaign evolution.
-* PostgreSQL or a graph database (Neo4j) for large-scale data.
-* Docker Compose + CI for deployment and automated tests (a good DevOps extension).
-* Export clusters as STIX / CSV for sharing with CERT teams.
+* Modularity-based community detection (Louvain / Leiden) to prevent transitive connected-component chaining.
+* Direct learning of infrastructure evidence weights from longitudinal labeled fraud campaigns.
+* Temporal first-seen / churn correlation across multi-month OpenPhish and AndroZoo malware repositories.
+* STIX 2.1 / TAXII bundle export for direct CERT / I4C threat-sharing interoperability.
 
 ---
 

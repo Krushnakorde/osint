@@ -149,6 +149,7 @@ export class AuthService {
   private readonly refreshTokens: RefreshTokenRepository;
   private readonly limiter: AttemptLimiter;
   private readonly cfg: Pick<Config, 'adminEmails'> & {
+    storage?: Config['storage'];
     jwtRefreshTtlDays?: number;
     jwtLongRefreshTtlDays?: number;
     jwtSecret?: string;
@@ -157,6 +158,7 @@ export class AuthService {
   private readonly clock: Clock;
   private readonly mailer?: EmailSender;
   private readonly authLogs: AuthLogRepository;
+  private readonly fallbackCaptchaSecret = crypto.randomBytes(32).toString('hex');
   /** Pre-calculated dummy hash used to equalize execution times during failed logins */
   private readonly dummyHash: Promise<string>;
   /** In-memory store for active password reset verification codes */
@@ -173,6 +175,7 @@ export class AuthService {
     refreshTokens: RefreshTokenRepository,
     limiter: AttemptLimiter,
     cfg: Pick<Config, 'adminEmails'> & {
+      storage?: Config['storage'];
       jwtRefreshTtlDays?: number;
       jwtLongRefreshTtlDays?: number;
       jwtSecret?: string;
@@ -254,7 +257,7 @@ export class AuthService {
     }
     const id = crypto.randomUUID();
     const expiresAt = this.clock.now() + 5 * 60 * 1000; // 5 minutes validity
-    const secret = this.cfg.jwtSecret || 'osint-captcha-secret-key-salt';
+    const secret = this.cfg.jwtSecret || this.fallbackCaptchaSecret;
     const payload = `${code.toLowerCase()}:${expiresAt}`;
     const payloadB64 = Buffer.from(payload).toString('base64url');
     const signature = crypto.createHmac('sha256', secret).update(payloadB64).digest('hex');
@@ -296,7 +299,7 @@ export class AuthService {
       throw new AppError(400, 'invalid_captcha', 'Please enter the CAPTCHA verification code.');
     }
 
-    if (token === 'DEMO_BYPASS' && answer.toUpperCase() === 'DEMO') {
+    if (this.cfg.storage === 'memory' && token === 'DEMO_BYPASS' && answer.toUpperCase() === 'DEMO') {
       return;
     }
 
@@ -307,7 +310,7 @@ export class AuthService {
     const payloadB64 = token.slice(0, dotIdx);
     const signature = token.slice(dotIdx + 1);
 
-    const secret = this.cfg.jwtSecret || 'osint-captcha-secret-key-salt';
+    const secret = this.cfg.jwtSecret || this.fallbackCaptchaSecret;
     const expectedSig = crypto.createHmac('sha256', secret).update(payloadB64).digest('hex');
     const sigBuf = Buffer.from(signature);
     const expBuf = Buffer.from(expectedSig);
